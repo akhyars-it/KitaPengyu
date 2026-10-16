@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Storage;
 
 #[Fillable([
     'house_id',
@@ -31,6 +32,13 @@ class Expense extends Model
 {
     /** @use HasFactory<ExpenseFactory> */
     use HasFactory, SoftDeletes;
+
+    /**
+     * @var list<string>
+     */
+    protected $appends = [
+        'receipt_url',
+    ];
 
     protected function casts(): array
     {
@@ -67,5 +75,14 @@ class Expense extends Model
         return $this->participants()
             ->where('payment_status', '!=', PaymentStatus::Unpaid)
             ->exists();
+    }
+
+    public function getReceiptUrlAttribute(): ?string
+    {
+        if ($this->receipt_path === null || $this->receipt_path === '') {
+            return null;
+        }
+
+        return Storage::url($this->receipt_path);
     }
 }

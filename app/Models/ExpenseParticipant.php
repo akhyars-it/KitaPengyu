@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 
 #[Fillable([
     'expense_id',
@@ -24,6 +25,13 @@ class ExpenseParticipant extends Model
 {
     /** @use HasFactory<ExpenseParticipantFactory> */
     use HasFactory;
+
+    /**
+     * @var list<string>
+     */
+    protected $appends = [
+        'payment_proof_url',
+    ];
 
     protected function casts(): array
     {
@@ -54,5 +62,14 @@ class ExpenseParticipant extends Model
     public function isOutstanding(): bool
     {
         return $this->payment_status->isOutstanding();
+    }
+
+    public function getPaymentProofUrlAttribute(): ?string
+    {
+        if ($this->payment_proof_path === null || $this->payment_proof_path === '') {
+            return null;
+        }
+
+        return Storage::url($this->payment_proof_path);
     }
 }
