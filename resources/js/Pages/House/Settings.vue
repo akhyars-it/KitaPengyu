@@ -103,6 +103,10 @@ const copyCode = async () => {
                         <InputLabel for="address" value="Address" />
                         <TextInput id="address" class="mt-1 block w-full" v-model="form.address" />
                     </div>
+                    <label>
+                        Address
+                        <textarea v-model="form.address"></textarea>
+                    </label>
                     <div>
                         <InputLabel for="rental_due_date" value="Rental due date" />
                         <TextInput

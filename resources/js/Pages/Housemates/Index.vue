@@ -15,6 +15,10 @@ type Member = {
     role: string;
     status: string;
     outstanding_sen: number;
+    room_type: string | null;
+    residence_start_date: string | null;
+    contract_end_date: string | null;
+    parking_lot_number: string | null;
 };
 
 const props = defineProps<{
@@ -28,6 +32,18 @@ const currentUserId = usePage().props.auth.user?.id;
 const transferForm = useForm({
     member_id: '',
 });
+
+const memberForms = Object.fromEntries(
+    props.members.map((member) => [
+        member.id,
+        useForm({
+            room_type: member.room_type ?? '',
+            residence_start_date: member.residence_start_date ?? '',
+            contract_end_date: member.contract_end_date ?? '',
+            parking_lot_number: member.parking_lot_number ?? '',
+        }),
+    ]),
+);
 
 const activeHousemates = props.members.filter(
     (member) => member.status === 'active' && member.role !== 'admin',
@@ -119,6 +135,44 @@ const removeMember = (member: Member) => {
                             >
                                 Remove
                             </DangerButton>
+                            <form
+                                v-if="house?.is_admin"
+                                @submit.prevent="
+                                    memberForms[member.id].patch(
+                                        route('housemates.update', member.id),
+                                    )
+                                "
+                            >
+                                <label>
+                                    Room type
+                                    <input v-model="memberForms[member.id].room_type" />
+                                </label>
+                                <label>
+                                    Residence start date
+                                    <input
+                                        v-model="memberForms[member.id].residence_start_date"
+                                        type="date"
+                                    />
+                                </label>
+                                <label>
+                                    Contract end date
+                                    <input
+                                        v-model="memberForms[member.id].contract_end_date"
+                                        type="date"
+                                    />
+                                </label>
+                                <label>
+                                    Parking lot number
+                                    <input v-model="memberForms[member.id].parking_lot_number" />
+                                </label>
+                                <button type="submit">Save tenant details</button>
+                            </form>
+                            <p v-else>
+                                Room type: {{ member.room_type }}
+                                Residence start date: {{ member.residence_start_date }}
+                                Contract end date: {{ member.contract_end_date }}
+                                Parking lot number: {{ member.parking_lot_number }}
+                            </p>
                         </li>
                     </ul>
                 </section>

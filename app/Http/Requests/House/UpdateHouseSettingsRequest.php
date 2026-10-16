@@ -28,7 +28,7 @@ class UpdateHouseSettingsRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'address' => ['nullable', 'string', 'max:255'],
+            'address' => ['nullable', 'string'],
             'description' => ['nullable', 'string', 'max:2000'],
             'rental_due_date' => ['nullable', 'string', 'max:100'],
             'number_of_rooms' => ['nullable', 'integer', 'min:1', 'max:50'],

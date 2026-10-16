@@ -3,7 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import { adjacentMonth, formatMonth, formatMyr } from '@/lib/money';
-import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 
 type Participant = {
     id: number;
@@ -52,43 +52,9 @@ defineProps<{
     }>;
     my_deposit: number;
     total_held_deposits: number;
-    held_deposits: Array<{
-        id: number;
-        user_id: number;
-        user_name: string;
-        amount_sen: number;
-    }>;
-    deposit_members: Array<{
-        id: number;
-        name: string;
-    }>;
 }>();
 
 const house = usePage().props.house;
-
-const depositForm = useForm({
-    user_id: '' as number | '',
-    amount: '',
-});
-
-const submitDeposit = () => {
-    depositForm.post(route('deposits.store'), {
-        preserveScroll: true,
-        onSuccess: () => depositForm.reset(),
-    });
-};
-
-const refundDeposit = (id: number) => {
-    router.post(route('deposits.refund', id), {}, { preserveScroll: true });
-};
-
-const forfeitDeposit = (id: number) => {
-    router.post(route('deposits.forfeit', id), {}, { preserveScroll: true });
-};
-
-const goToMonth = (next: string) => {
-    router.get(route('dashboard'), { month: next }, { preserveState: true, replace: true });
-};
 </script>
 
 <template>
@@ -114,28 +80,28 @@ const goToMonth = (next: string) => {
         <div class="py-6 sm:py-8">
             <div class="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8">
                 <div class="flex items-center gap-1 rounded-2xl border border-slate-100 bg-white p-1 shadow-sm">
-                    <button
-                        type="button"
+                    <Link
+                        :href="route('dashboard', { month: adjacentMonth(month, -1) })"
+                        preserve-state
+                        preserve-scroll
                         class="inline-flex h-11 flex-1 items-center justify-center rounded-xl px-3 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                        @click="goToMonth(adjacentMonth(month, -1))"
                     >
                         &lt; Previous
-                    </button>
+                    </Link>
                     <p class="min-w-0 flex-1 truncate text-center text-sm font-semibold text-slate-900">
                         {{ formatMonth(month) }}
                     </p>
-                    <button
-                        type="button"
+                    <Link
+                        :href="route('dashboard', { month: adjacentMonth(month, 1) })"
+                        preserve-state
+                        preserve-scroll
                         class="inline-flex h-11 flex-1 items-center justify-center rounded-xl px-3 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                        @click="goToMonth(adjacentMonth(month, 1))"
                     >
                         Next &gt;
-                    </button>
+                    </Link>
                 </div>
 
-                <section v-if="!house?.is_admin">
-                    <p>Held Deposit: {{ my_deposit }}</p>
-                </section>
+                <p v-if="!house?.is_admin">Held Deposit: {{ my_deposit }}</p>
 
                 <section
                     v-if="!house?.is_admin"
@@ -189,40 +155,7 @@ const goToMonth = (next: string) => {
                     </div>
                 </div>
 
-                <section v-if="house?.is_admin">
-                    <h3>Security deposits</h3>
-                    <p>Total held deposits: {{ total_held_deposits }}</p>
-                    <form @submit.prevent="submitDeposit">
-                        <label>
-                            Housemate
-                            <select v-model="depositForm.user_id">
-                                <option disabled value="">Select housemate</option>
-                                <option
-                                    v-for="member in deposit_members"
-                                    :key="member.id"
-                                    :value="member.id"
-                                >
-                                    {{ member.name }}
-                                </option>
-                            </select>
-                        </label>
-                        <div v-if="depositForm.errors.user_id">{{ depositForm.errors.user_id }}</div>
-                        <label>
-                            Amount
-                            <input v-model="depositForm.amount" type="text" />
-                        </label>
-                        <div v-if="depositForm.errors.amount">{{ depositForm.errors.amount }}</div>
-                        <button type="submit">Log deposit</button>
-                    </form>
-                    <ul>
-                        <li v-for="deposit in held_deposits" :key="deposit.id">
-                            {{ deposit.user_name }} {{ deposit.amount_sen }}
-                            <button type="button" @click="refundDeposit(deposit.id)">Refund</button>
-                            <button type="button" @click="forfeitDeposit(deposit.id)">Forfeit</button>
-                        </li>
-                    </ul>
-                    <p v-if="!held_deposits.length">No held deposits.</p>
-                </section>
+                <p v-if="house?.is_admin">Total held deposits: {{ total_held_deposits }}</p>
 
                 <section class="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
                     <div class="border-b border-slate-100 px-5 py-4 sm:px-6">

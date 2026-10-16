@@ -21,6 +21,7 @@ class DepositFactory extends Factory
         return [
             'house_id' => House::factory(),
             'user_id' => User::factory(),
+            'name' => 'Security deposit',
             'amount_sen' => 100000,
             'status' => DepositStatus::Held,
         ];

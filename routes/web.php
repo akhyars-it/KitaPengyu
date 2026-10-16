@@ -44,6 +44,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/participants/{participant}/mark-paid', [PaymentController::class, 'markPaid'])->name('payments.mark-paid');
 
         Route::get('/housemates', [HouseMemberController::class, 'index'])->name('housemates.index');
+        Route::get('/deposits', [DepositController::class, 'index'])->name('deposits.index');
+        Route::get('/deposits/{deposit}/receipt', [DepositController::class, 'receipt'])->name('deposits.receipt');
         Route::post('/house/leave', [HouseController::class, 'leave'])->name('house.leave');
 
         Route::middleware('house.admin')->group(function () {
@@ -56,6 +58,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/participants/{participant}/reject', [PaymentController::class, 'reject'])->name('payments.reject');
             Route::post('/participants/{participant}/mark-inactive-paid', [PaymentController::class, 'markInactivePaid'])->name('payments.mark-inactive-paid');
 
+            Route::patch('/housemates/{member}', [HouseMemberController::class, 'update'])->name('housemates.update');
             Route::delete('/housemates/{member}', [HouseMemberController::class, 'destroy'])->name('housemates.destroy');
             Route::post('/house/transfer-admin', [HouseMemberController::class, 'transfer'])->name('house.transfer-admin');
 
@@ -65,6 +68,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/house/code/disable', [HouseController::class, 'disableCode'])->name('house.code.disable');
 
             Route::post('/deposits', [DepositController::class, 'store'])->name('deposits.store');
+            Route::post('/deposits/{deposit}/deductions', [DepositController::class, 'storeDeduction'])->name('deposits.deductions.store');
             Route::post('/deposits/{deposit}/refund', [DepositController::class, 'refund'])->name('deposits.refund');
             Route::post('/deposits/{deposit}/forfeit', [DepositController::class, 'forfeit'])->name('deposits.forfeit');
         });

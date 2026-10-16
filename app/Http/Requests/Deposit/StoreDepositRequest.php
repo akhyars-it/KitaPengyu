@@ -20,6 +20,7 @@ class StoreDepositRequest extends FormRequest
     {
         return [
             'user_id' => ['required', 'integer', 'exists:users,id'],
+            'name' => ['nullable', 'string', 'max:255'],
             'amount' => ['required', 'string', 'regex:/^\d+(\.\d{1,2})?$/'],
         ];
     }

@@ -25,6 +25,10 @@ class HouseMemberFactory extends Factory
             'role' => MemberRole::Housemate,
             'status' => MemberStatus::Active,
             'joined_at' => now(),
+            'room_type' => null,
+            'residence_start_date' => null,
+            'contract_end_date' => null,
+            'parking_lot_number' => null,
         ];
     }
 

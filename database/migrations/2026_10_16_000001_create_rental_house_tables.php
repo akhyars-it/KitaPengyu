@@ -19,7 +19,7 @@ return new class extends Migration
         Schema::create('houses', function (Blueprint $table) {
             $table->id();
             $table->string('name');
-            $table->string('address')->nullable();
+            $table->text('address')->nullable();
             $table->text('description')->nullable();
             $table->string('rental_due_date')->nullable();
             $table->unsignedTinyInteger('number_of_rooms')->nullable();

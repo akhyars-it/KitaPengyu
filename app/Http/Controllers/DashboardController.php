@@ -109,9 +109,10 @@ class DashboardController extends Controller
 
         $heldDeposits = $house->deposits()
             ->where('status', DepositStatus::Held)
-            ->with('user')
-            ->latest()
+            ->withSum('deductions', 'amount_sen')
             ->get();
+
+        $netHeld = fn (Deposit $deposit) => $deposit->netRefundableSen();
 
         return Inertia::render('Dashboard', [
             'month' => $month,
@@ -134,24 +135,10 @@ class DashboardController extends Controller
             ],
             'expenses' => $expensePayload,
             'housemates' => $housemateSummary,
-            'my_deposit' => (int) $heldDeposits->where('user_id', $request->user()->id)->sum('amount_sen'),
+            'my_deposit' => (int) $heldDeposits->where('user_id', $request->user()->id)->sum($netHeld),
             'total_held_deposits' => $membership->isAdmin()
-                ? (int) $heldDeposits->sum('amount_sen')
+                ? (int) $heldDeposits->sum($netHeld)
                 : 0,
-            'held_deposits' => $membership->isAdmin()
-                ? $heldDeposits->map(fn (Deposit $deposit) => [
-                    'id' => $deposit->id,
-                    'user_id' => $deposit->user_id,
-                    'user_name' => $deposit->user->name,
-                    'amount_sen' => $deposit->amount_sen,
-                ])->values()
-                : [],
-            'deposit_members' => $membership->isAdmin()
-                ? $house->activeMembers()->with('user')->get()->map(fn (HouseMember $member) => [
-                    'id' => $member->user_id,
-                    'name' => $member->user->name,
-                ])->values()
-                : [],
         ]);
     }
 

@@ -17,6 +17,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'status',
     'joined_at',
     'left_at',
+    'room_type',
+    'residence_start_date',
+    'contract_end_date',
+    'parking_lot_number',
 ])]
 class HouseMember extends Model
 {
@@ -30,6 +34,8 @@ class HouseMember extends Model
             'status' => MemberStatus::class,
             'joined_at' => 'datetime',
             'left_at' => 'datetime',
+            'residence_start_date' => 'date',
+            'contract_end_date' => 'date',
         ];
     }
 

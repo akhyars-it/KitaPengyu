@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\MemberStatus;
 use App\Enums\PaymentStatus;
+use App\Http\Requests\HouseMember\UpdateHouseMemberRequest;
 use App\Models\House;
 use App\Models\HouseMember;
 use App\Services\HouseMembershipService;
@@ -46,6 +47,10 @@ class HouseMemberController extends Controller
                     'status' => $member->status->value,
                     'joined_at' => $member->joined_at?->toDateString(),
                     'outstanding_sen' => (int) $outstanding,
+                    'room_type' => $member->room_type,
+                    'residence_start_date' => $member->residence_start_date?->toDateString(),
+                    'contract_end_date' => $member->contract_end_date?->toDateString(),
+                    'parking_lot_number' => $member->parking_lot_number,
                 ];
             });
 
@@ -56,6 +61,17 @@ class HouseMemberController extends Controller
                 ? $house->activeMembers()->count() === 1
                 : true,
         ]);
+    }
+
+    public function update(UpdateHouseMemberRequest $request, HouseMember $member): RedirectResponse
+    {
+        /** @var House $house */
+        $house = $request->attributes->get('house');
+        abort_unless($member->house_id === $house->id, 404);
+
+        $member->update($request->validated());
+
+        return back()->with('status', 'Tenant details saved.');
     }
 
     public function destroy(Request $request, HouseMember $member, HouseMembershipService $memberships): RedirectResponse

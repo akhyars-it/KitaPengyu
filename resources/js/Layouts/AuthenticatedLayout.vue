@@ -73,6 +73,12 @@ const markAsRead = (id: string) => {
                                 Payments
                             </NavLink>
                             <NavLink
+                                :href="route('deposits.index')"
+                                :active="route().current('deposits.*')"
+                            >
+                                Deposits
+                            </NavLink>
+                            <NavLink
                                 :href="route('housemates.index')"
                                 :active="route().current('housemates.*')"
                             >
@@ -250,6 +256,12 @@ const markAsRead = (id: string) => {
                             :active="route().current('payments.index')"
                         >
                             Payments
+                        </ResponsiveNavLink>
+                        <ResponsiveNavLink
+                            :href="route('deposits.index')"
+                            :active="route().current('deposits.*')"
+                        >
+                            Deposits
                         </ResponsiveNavLink>
                         <ResponsiveNavLink
                             :href="route('housemates.index')"
