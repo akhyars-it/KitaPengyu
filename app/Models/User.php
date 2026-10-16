@@ -53,6 +53,11 @@ class User extends Authenticatable
         return $this->hasMany(AuditLog::class);
     }
 
+    public function deposits(): HasMany
+    {
+        return $this->hasMany(Deposit::class);
+    }
+
     /**
      * @return list<array{id: string, message: string, expense_name: mixed, amount_sen: mixed, actor_name: mixed, created_at: string|null}>
      */

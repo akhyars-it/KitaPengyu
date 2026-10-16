@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\DepositStatus;
 use App\Enums\PaymentStatus;
+use App\Models\Deposit;
 use App\Models\Expense;
 use App\Models\House;
 use App\Models\HouseMember;
@@ -105,6 +107,12 @@ class DashboardController extends Controller
             sort($availableMonths);
         }
 
+        $heldDeposits = $house->deposits()
+            ->where('status', DepositStatus::Held)
+            ->with('user')
+            ->latest()
+            ->get();
+
         return Inertia::render('Dashboard', [
             'month' => $month,
             'months' => $availableMonths,
@@ -126,6 +134,24 @@ class DashboardController extends Controller
             ],
             'expenses' => $expensePayload,
             'housemates' => $housemateSummary,
+            'my_deposit' => (int) $heldDeposits->where('user_id', $request->user()->id)->sum('amount_sen'),
+            'total_held_deposits' => $membership->isAdmin()
+                ? (int) $heldDeposits->sum('amount_sen')
+                : 0,
+            'held_deposits' => $membership->isAdmin()
+                ? $heldDeposits->map(fn (Deposit $deposit) => [
+                    'id' => $deposit->id,
+                    'user_id' => $deposit->user_id,
+                    'user_name' => $deposit->user->name,
+                    'amount_sen' => $deposit->amount_sen,
+                ])->values()
+                : [],
+            'deposit_members' => $membership->isAdmin()
+                ? $house->activeMembers()->with('user')->get()->map(fn (HouseMember $member) => [
+                    'id' => $member->user_id,
+                    'name' => $member->user->name,
+                ])->values()
+                : [],
         ]);
     }
 

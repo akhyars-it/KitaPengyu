@@ -62,6 +62,11 @@ class House extends Model
         return $this->hasMany(AuditLog::class);
     }
 
+    public function deposits(): HasMany
+    {
+        return $this->hasMany(Deposit::class);
+    }
+
     public function activeAdmin(): ?HouseMember
     {
         return $this->members()

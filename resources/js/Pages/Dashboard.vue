@@ -3,7 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import { adjacentMonth, formatMonth, formatMyr } from '@/lib/money';
-import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 
 type Participant = {
     id: number;
@@ -50,9 +50,41 @@ defineProps<{
         paid_sen: number;
         outstanding_sen: number;
     }>;
+    my_deposit: number;
+    total_held_deposits: number;
+    held_deposits: Array<{
+        id: number;
+        user_id: number;
+        user_name: string;
+        amount_sen: number;
+    }>;
+    deposit_members: Array<{
+        id: number;
+        name: string;
+    }>;
 }>();
 
 const house = usePage().props.house;
+
+const depositForm = useForm({
+    user_id: '' as number | '',
+    amount: '',
+});
+
+const submitDeposit = () => {
+    depositForm.post(route('deposits.store'), {
+        preserveScroll: true,
+        onSuccess: () => depositForm.reset(),
+    });
+};
+
+const refundDeposit = (id: number) => {
+    router.post(route('deposits.refund', id), {}, { preserveScroll: true });
+};
+
+const forfeitDeposit = (id: number) => {
+    router.post(route('deposits.forfeit', id), {}, { preserveScroll: true });
+};
 
 const goToMonth = (next: string) => {
     router.get(route('dashboard'), { month: next }, { preserveState: true, replace: true });
@@ -100,6 +132,10 @@ const goToMonth = (next: string) => {
                         Next &gt;
                     </button>
                 </div>
+
+                <section v-if="!house?.is_admin">
+                    <p>Held Deposit: {{ my_deposit }}</p>
+                </section>
 
                 <section
                     v-if="!house?.is_admin"
@@ -152,6 +188,41 @@ const goToMonth = (next: string) => {
                         </p>
                     </div>
                 </div>
+
+                <section v-if="house?.is_admin">
+                    <h3>Security deposits</h3>
+                    <p>Total held deposits: {{ total_held_deposits }}</p>
+                    <form @submit.prevent="submitDeposit">
+                        <label>
+                            Housemate
+                            <select v-model="depositForm.user_id">
+                                <option disabled value="">Select housemate</option>
+                                <option
+                                    v-for="member in deposit_members"
+                                    :key="member.id"
+                                    :value="member.id"
+                                >
+                                    {{ member.name }}
+                                </option>
+                            </select>
+                        </label>
+                        <div v-if="depositForm.errors.user_id">{{ depositForm.errors.user_id }}</div>
+                        <label>
+                            Amount
+                            <input v-model="depositForm.amount" type="text" />
+                        </label>
+                        <div v-if="depositForm.errors.amount">{{ depositForm.errors.amount }}</div>
+                        <button type="submit">Log deposit</button>
+                    </form>
+                    <ul>
+                        <li v-for="deposit in held_deposits" :key="deposit.id">
+                            {{ deposit.user_name }} {{ deposit.amount_sen }}
+                            <button type="button" @click="refundDeposit(deposit.id)">Refund</button>
+                            <button type="button" @click="forfeitDeposit(deposit.id)">Forfeit</button>
+                        </li>
+                    </ul>
+                    <p v-if="!held_deposits.length">No held deposits.</p>
+                </section>
 
                 <section class="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
                     <div class="border-b border-slate-100 px-5 py-4 sm:px-6">

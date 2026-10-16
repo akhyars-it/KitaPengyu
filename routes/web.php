@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DepositController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\HouseController;
 use App\Http\Controllers\HouseMemberController;
@@ -62,6 +63,10 @@ Route::middleware('auth')->group(function () {
             Route::patch('/house/settings', [HouseController::class, 'update'])->name('house.update');
             Route::post('/house/code/regenerate', [HouseController::class, 'regenerateCode'])->name('house.code.regenerate');
             Route::post('/house/code/disable', [HouseController::class, 'disableCode'])->name('house.code.disable');
+
+            Route::post('/deposits', [DepositController::class, 'store'])->name('deposits.store');
+            Route::post('/deposits/{deposit}/refund', [DepositController::class, 'refund'])->name('deposits.refund');
+            Route::post('/deposits/{deposit}/forfeit', [DepositController::class, 'forfeit'])->name('deposits.forfeit');
         });
     });
 });
