@@ -1,0 +1,69 @@
+<?php
+
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ExpenseController;
+use App\Http\Controllers\HouseController;
+use App\Http\Controllers\HouseMemberController;
+use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\OnboardingController;
+use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\ProfileController;
+use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
+
+Route::get('/', function () {
+    return Inertia::render('Welcome', [
+        'canLogin' => Route::has('login'),
+        'canRegister' => Route::has('register'),
+    ]);
+});
+
+Route::middleware('auth')->group(function () {
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
+
+    Route::middleware('house.none')->group(function () {
+        Route::get('/onboarding', OnboardingController::class)->name('onboarding');
+        Route::post('/houses', [HouseController::class, 'store'])->name('houses.store');
+        Route::post('/houses/join', [HouseController::class, 'join'])->name('houses.join');
+    });
+
+    Route::middleware('house.active')->group(function () {
+        Route::get('/dashboard', DashboardController::class)->name('dashboard');
+
+        Route::get('/expenses', [ExpenseController::class, 'index'])->name('expenses.index');
+        Route::get('/expenses/create', [ExpenseController::class, 'create'])->middleware('house.admin')->name('expenses.create');
+        Route::get('/expenses/{expense}', [ExpenseController::class, 'show'])->name('expenses.show');
+
+        Route::get('/payments', [PaymentController::class, 'index'])->name('payments.index');
+        Route::post('/participants/{participant}/mark-paid', [PaymentController::class, 'markPaid'])->name('payments.mark-paid');
+
+        Route::get('/housemates', [HouseMemberController::class, 'index'])->name('housemates.index');
+        Route::post('/house/leave', [HouseController::class, 'leave'])->name('house.leave');
+
+        Route::middleware('house.admin')->group(function () {
+            Route::post('/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
+            Route::get('/expenses/{expense}/edit', [ExpenseController::class, 'edit'])->name('expenses.edit');
+            Route::put('/expenses/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
+            Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
+
+            Route::post('/participants/{participant}/confirm', [PaymentController::class, 'confirm'])->name('payments.confirm');
+            Route::post('/participants/{participant}/reject', [PaymentController::class, 'reject'])->name('payments.reject');
+            Route::post('/participants/{participant}/mark-inactive-paid', [PaymentController::class, 'markInactivePaid'])->name('payments.mark-inactive-paid');
+
+            Route::delete('/housemates/{member}', [HouseMemberController::class, 'destroy'])->name('housemates.destroy');
+            Route::post('/house/transfer-admin', [HouseMemberController::class, 'transfer'])->name('house.transfer-admin');
+
+            Route::get('/house/settings', [HouseController::class, 'settings'])->name('house.settings');
+            Route::patch('/house/settings', [HouseController::class, 'update'])->name('house.update');
+            Route::post('/house/code/regenerate', [HouseController::class, 'regenerateCode'])->name('house.code.regenerate');
+            Route::post('/house/code/disable', [HouseController::class, 'disableCode'])->name('house.code.disable');
+        });
+    });
+});
+
+require __DIR__.'/auth.php';
