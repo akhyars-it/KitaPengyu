@@ -94,5 +94,21 @@ const submit = () => {
                 </PrimaryButton>
             </div>
         </form>
+
+        <div class="relative my-6">
+            <div class="absolute inset-0 flex items-center">
+                <div class="w-full border-t border-slate-200" />
+            </div>
+            <div class="relative flex justify-center text-sm">
+                <span class="bg-white px-2 text-slate-500">or</span>
+            </div>
+        </div>
+
+        <a
+            href="/auth/google"
+            class="inline-flex w-full items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+        >
+            Continue with Google
+        </a>
     </GuestLayout>
 </template>
