@@ -11,6 +11,10 @@ defineProps<{
     profilePictureUrl?: string | null;
 }>();
 
+const emit = defineEmits<{
+    saved: [];
+}>();
+
 const user = usePage().props.auth.user;
 
 const form = useForm({
@@ -34,7 +38,10 @@ const form = useForm({
 
         <form
             @submit.prevent="
-                form.patch(route('profile.update'), { forceFormData: true })
+                form.patch(route('profile.update'), {
+                    forceFormData: true,
+                    onSuccess: () => emit('saved'),
+                })
             "
             class="mt-6 space-y-6"
         >

@@ -2,13 +2,43 @@
 
 namespace Tests\Feature;
 
+use App\Models\HouseMember;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Concerns\CreatesHouses;
 use Tests\TestCase;
 
 class ProfileTest extends TestCase
 {
-    use RefreshDatabase;
+    use CreatesHouses, RefreshDatabase;
+
+    public function test_profile_page_includes_tenant_residence_details(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $house->update(['address' => '12 Jalan Bukit Bintang']);
+
+        HouseMember::query()
+            ->where('house_id', $house->id)
+            ->where('user_id', $admin->id)
+            ->update([
+                'room_type' => 'Master bedroom',
+                'residence_start_date' => '2026-01-01',
+                'contract_end_date' => '2026-12-31',
+                'parking_lot_number' => 'B-12',
+            ]);
+
+        $this->actingAs($admin)
+            ->get('/profile')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Profile/Edit')
+                ->where('tenant.name', $admin->name)
+                ->where('tenant.house_address', '12 Jalan Bukit Bintang')
+                ->where('tenant.room_type', 'Master bedroom')
+                ->where('tenant.residence_start_date', '2026-01-01')
+                ->where('tenant.contract_end_date', '2026-12-31')
+                ->where('tenant.parking_lot_number', 'B-12'));
+    }
 
     public function test_profile_page_is_displayed(): void
     {

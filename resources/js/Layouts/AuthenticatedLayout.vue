@@ -183,7 +183,7 @@ const markAsRead = (id: string) => {
                                         <DropdownLink
                                             :href="route('profile.edit')"
                                         >
-                                            Profile
+                                            My Profile
                                         </DropdownLink>
                                         <DropdownLink
                                             :href="route('logout')"
@@ -289,7 +289,7 @@ const markAsRead = (id: string) => {
                         </div>
                         <div class="mt-3 space-y-1">
                             <ResponsiveNavLink :href="route('profile.edit')">
-                                Profile
+                                My Profile
                             </ResponsiveNavLink>
                             <ResponsiveNavLink
                                 :href="route('logout')"

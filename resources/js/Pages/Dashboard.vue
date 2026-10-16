@@ -3,7 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import { adjacentMonth, formatMonth, formatMyr } from '@/lib/money';
-import { Head, Link, usePage } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 
 type Participant = {
     id: number;
@@ -55,6 +55,20 @@ defineProps<{
 }>();
 
 const house = usePage().props.house;
+
+const jumpToMonth = (event: Event) => {
+    const value = (event.target as HTMLInputElement).value;
+
+    if (!value) {
+        return;
+    }
+
+    router.get(
+        route('dashboard'),
+        { month: value },
+        { preserveState: true, preserveScroll: true, replace: true },
+    );
+};
 </script>
 
 <template>
@@ -88,9 +102,15 @@ const house = usePage().props.house;
                     >
                         &lt; Previous
                     </Link>
-                    <p class="min-w-0 flex-1 truncate text-center text-sm font-semibold text-slate-900">
-                        {{ formatMonth(month) }}
-                    </p>
+                    <label class="relative min-w-0 flex-1">
+                        <span class="sr-only">Jump to month</span>
+                        <input
+                            type="month"
+                            :value="month"
+                            class="h-11 w-full cursor-pointer border-0 bg-transparent text-center text-sm font-semibold text-slate-900 shadow-none focus:border-0 focus:outline-none focus:ring-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
+                            @change="jumpToMonth"
+                        />
+                    </label>
                     <Link
                         :href="route('dashboard', { month: adjacentMonth(month, 1) })"
                         preserve-state
@@ -100,8 +120,6 @@ const house = usePage().props.house;
                         Next &gt;
                     </Link>
                 </div>
-
-                <p v-if="!house?.is_admin">Held Deposit: {{ my_deposit }}</p>
 
                 <section
                     v-if="!house?.is_admin"
@@ -131,9 +149,19 @@ const house = usePage().props.house;
                     </template>
                 </section>
 
+                <section
+                    v-if="!house?.is_admin"
+                    class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm"
+                >
+                    <p class="text-sm text-slate-500">Security Deposit</p>
+                    <p class="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+                        {{ formatMyr(my_deposit) }}
+                    </p>
+                </section>
+
                 <div
                     v-if="house?.is_admin"
-                    class="grid gap-4 sm:grid-cols-3"
+                    class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
                 >
                     <div class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
                         <p class="text-sm text-slate-500">Total Expenses</p>
@@ -153,9 +181,16 @@ const house = usePage().props.house;
                             {{ formatMyr(summary.household_outstanding_sen) }}
                         </p>
                     </div>
+                    <div class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+                        <p class="text-sm text-slate-500">Security Deposit</p>
+                        <p class="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+                            {{ formatMyr(my_deposit) }}
+                            <span class="text-base font-medium text-slate-400">
+                                / {{ formatMyr(total_held_deposits) }}
+                            </span>
+                        </p>
+                    </div>
                 </div>
-
-                <p v-if="house?.is_admin">Total held deposits: {{ total_held_deposits }}</p>
 
                 <section class="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
                     <div class="border-b border-slate-100 px-5 py-4 sm:px-6">

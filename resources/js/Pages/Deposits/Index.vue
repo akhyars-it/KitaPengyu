@@ -75,87 +75,213 @@ const forfeitDeposit = (id: number) => {
 
     <AuthenticatedLayout>
         <template #header>
-            <h2>Deposits</h2>
+            <h2 class="text-xl font-semibold tracking-tight text-slate-900">
+                Deposits
+            </h2>
         </template>
 
-        <section v-if="house?.is_admin">
-            <h3>Log deposit</h3>
-            <form @submit.prevent="submitDeposit">
-                <label>
-                    Housemate
-                    <select v-model="depositForm.user_id">
-                        <option disabled value="">Select housemate</option>
-                        <option
-                            v-for="member in deposit_members"
-                            :key="member.id"
-                            :value="member.id"
+        <div class="py-6 sm:py-8">
+            <div class="mx-auto max-w-4xl space-y-6 px-4 sm:px-6 lg:px-8">
+                <section
+                    v-if="house?.is_admin"
+                    class="rounded-2xl bg-white p-6 shadow-sm"
+                >
+                    <h3 class="font-semibold text-slate-900">Log deposit</h3>
+                    <form
+                        class="mt-4 grid gap-4 sm:grid-cols-3 sm:items-end"
+                        @submit.prevent="submitDeposit"
+                    >
+                        <label class="block text-sm font-medium text-slate-700">
+                            Housemate
+                            <select
+                                v-model="depositForm.user_id"
+                                class="mt-1 block h-11 w-full rounded-lg border-slate-200"
+                            >
+                                <option disabled value="">Select housemate</option>
+                                <option
+                                    v-for="member in deposit_members"
+                                    :key="member.id"
+                                    :value="member.id"
+                                >
+                                    {{ member.name }}
+                                </option>
+                            </select>
+                            <div
+                                v-if="depositForm.errors.user_id"
+                                class="mt-1 text-sm text-rose-600"
+                            >
+                                {{ depositForm.errors.user_id }}
+                            </div>
+                        </label>
+                        <label class="block text-sm font-medium text-slate-700">
+                            Name
+                            <input
+                                v-model="depositForm.name"
+                                type="text"
+                                class="mt-1 block h-11 w-full rounded-lg border-slate-200"
+                            />
+                            <div
+                                v-if="depositForm.errors.name"
+                                class="mt-1 text-sm text-rose-600"
+                            >
+                                {{ depositForm.errors.name }}
+                            </div>
+                        </label>
+                        <label class="block text-sm font-medium text-slate-700">
+                            Amount
+                            <input
+                                v-model="depositForm.amount"
+                                type="text"
+                                class="mt-1 block h-11 w-full rounded-lg border-slate-200"
+                            />
+                            <div
+                                v-if="depositForm.errors.amount"
+                                class="mt-1 text-sm text-rose-600"
+                            >
+                                {{ depositForm.errors.amount }}
+                            </div>
+                        </label>
+                        <button
+                            type="submit"
+                            class="h-11 rounded-lg bg-slate-900 px-4 text-white hover:bg-slate-800 sm:col-span-3"
                         >
-                            {{ member.name }}
-                        </option>
-                    </select>
-                </label>
-                <div v-if="depositForm.errors.user_id">{{ depositForm.errors.user_id }}</div>
-                <label>
-                    Name
-                    <input v-model="depositForm.name" type="text" />
-                </label>
-                <div v-if="depositForm.errors.name">{{ depositForm.errors.name }}</div>
-                <label>
-                    Amount
-                    <input v-model="depositForm.amount" type="text" />
-                </label>
-                <div v-if="depositForm.errors.amount">{{ depositForm.errors.amount }}</div>
-                <button type="submit">Log deposit</button>
-            </form>
-        </section>
+                            Log deposit
+                        </button>
+                    </form>
+                </section>
 
-        <ul>
-            <li v-for="deposit in deposits" :key="deposit.id">
-                <p>{{ deposit.name }} — {{ deposit.user_name }}</p>
-                <p>Status: {{ deposit.status }}</p>
-                <p>Amount: {{ deposit.amount_sen }}</p>
-                <p>Deductions: {{ deposit.deducted_sen }}</p>
-                <p>Net refundable: {{ deposit.net_refundable_sen }}</p>
-
-                <ul>
-                    <li v-for="deduction in deposit.deductions" :key="deduction.id">
-                        {{ deduction.description }} {{ deduction.amount_sen }}
-                    </li>
-                </ul>
-
-                <form
-                    v-if="house?.is_admin && !deposit.frozen"
-                    @submit.prevent="submitDeduction(deposit.id)"
+                <article
+                    v-for="deposit in deposits"
+                    :key="deposit.id"
+                    class="rounded-2xl bg-white p-6 shadow-sm"
                 >
-                    <label>
-                        Amount
-                        <input v-model="deductionForms[deposit.id].amount" type="text" />
-                    </label>
-                    <div v-if="deductionForms[deposit.id].errors.amount">
-                        {{ deductionForms[deposit.id].errors.amount }}
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <p class="font-semibold text-slate-900">
+                                {{ deposit.name }} — {{ deposit.user_name }}
+                            </p>
+                            <p class="mt-1 text-sm capitalize text-slate-500">
+                                Status: {{ deposit.status }}
+                            </p>
+                        </div>
+                        <a
+                            v-if="
+                                deposit.status === 'refunded' ||
+                                deposit.status === 'forfeited'
+                            "
+                            :href="route('deposits.receipt', deposit.id)"
+                            class="text-sm font-medium text-slate-900"
+                        >
+                            Download Receipt
+                        </a>
                     </div>
-                    <label>
-                        Description
-                        <input v-model="deductionForms[deposit.id].description" type="text" />
-                    </label>
-                    <div v-if="deductionForms[deposit.id].errors.description">
-                        {{ deductionForms[deposit.id].errors.description }}
-                    </div>
-                    <button type="submit">Add Deduction</button>
-                </form>
 
-                <div v-if="house?.is_admin && !deposit.frozen">
-                    <button type="button" @click="refundDeposit(deposit.id)">Refund</button>
-                    <button type="button" @click="forfeitDeposit(deposit.id)">Forfeit</button>
-                </div>
-                <a
-                    v-if="deposit.status === 'refunded' || deposit.status === 'forfeited'"
-                    :href="route('deposits.receipt', deposit.id)"
+                    <div class="mt-4 grid gap-3 sm:grid-cols-3">
+                        <p class="text-sm text-slate-500">
+                            Amount
+                            <span class="mt-1 block font-semibold text-slate-900">
+                                RM {{ (deposit.amount_sen / 100).toFixed(2) }}
+                            </span>
+                        </p>
+                        <p class="text-sm text-slate-500">
+                            Deductions
+                            <span class="mt-1 block font-semibold text-slate-900">
+                                RM {{ (deposit.deducted_sen / 100).toFixed(2) }}
+                            </span>
+                        </p>
+                        <p class="text-sm text-slate-500">
+                            Net refundable
+                            <span class="mt-1 block font-semibold text-slate-900">
+                                RM {{ (deposit.net_refundable_sen / 100).toFixed(2) }}
+                            </span>
+                        </p>
+                    </div>
+
+                    <ul
+                        v-if="deposit.deductions.length"
+                        class="mt-4 divide-y divide-slate-100 border-t border-slate-100"
+                    >
+                        <li
+                            v-for="deduction in deposit.deductions"
+                            :key="deduction.id"
+                            class="flex items-center justify-between gap-3 py-2 text-sm"
+                        >
+                            <span class="text-slate-700">{{ deduction.description }}</span>
+                            <span class="font-medium text-slate-900">
+                                RM {{ (deduction.amount_sen / 100).toFixed(2) }}
+                            </span>
+                        </li>
+                    </ul>
+
+                    <div
+                        v-if="house?.is_admin && !deposit.frozen"
+                        class="mt-5 flex flex-col gap-4 border-t border-slate-100 pt-5 sm:flex-row sm:items-end"
+                    >
+                        <form
+                            class="flex flex-1 flex-col gap-3 sm:flex-row sm:items-end"
+                            @submit.prevent="submitDeduction(deposit.id)"
+                        >
+                            <label class="block flex-1 text-sm font-medium text-slate-700">
+                                Amount
+                                <input
+                                    v-model="deductionForms[deposit.id].amount"
+                                    type="text"
+                                    class="mt-1 block h-11 w-full rounded-lg border-slate-200"
+                                />
+                                <div
+                                    v-if="deductionForms[deposit.id].errors.amount"
+                                    class="mt-1 text-sm text-rose-600"
+                                >
+                                    {{ deductionForms[deposit.id].errors.amount }}
+                                </div>
+                            </label>
+                            <label class="block flex-1 text-sm font-medium text-slate-700">
+                                Description
+                                <input
+                                    v-model="deductionForms[deposit.id].description"
+                                    type="text"
+                                    class="mt-1 block h-11 w-full rounded-lg border-slate-200"
+                                />
+                                <div
+                                    v-if="deductionForms[deposit.id].errors.description"
+                                    class="mt-1 text-sm text-rose-600"
+                                >
+                                    {{ deductionForms[deposit.id].errors.description }}
+                                </div>
+                            </label>
+                            <button
+                                type="submit"
+                                class="h-11 rounded-lg bg-slate-900 px-4 text-white hover:bg-slate-800"
+                            >
+                                Add Deduction
+                            </button>
+                        </form>
+                        <div class="flex shrink-0 items-center gap-2">
+                            <button
+                                type="button"
+                                class="rounded-full bg-slate-100 px-3 py-1 text-slate-700"
+                                @click="refundDeposit(deposit.id)"
+                            >
+                                Refund
+                            </button>
+                            <button
+                                type="button"
+                                class="rounded-full bg-rose-50 px-3 py-1 text-rose-700"
+                                @click="forfeitDeposit(deposit.id)"
+                            >
+                                Forfeit
+                            </button>
+                        </div>
+                    </div>
+                </article>
+
+                <p
+                    v-if="!deposits.length"
+                    class="rounded-2xl bg-white p-6 text-sm text-slate-500 shadow-sm"
                 >
-                    Download Receipt
-                </a>
-            </li>
-        </ul>
-        <p v-if="!deposits.length">No deposits.</p>
+                    No deposits.
+                </p>
+            </div>
+        </div>
     </AuthenticatedLayout>
 </template>

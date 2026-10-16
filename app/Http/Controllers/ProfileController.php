@@ -20,12 +20,24 @@ class ProfileController extends Controller
     public function edit(Request $request): Response
     {
         $user = $request->user();
+        $membership = $user->activeMembership;
+        $membership?->loadMissing('house');
 
         return Inertia::render('Profile/Edit', [
             'mustVerifyEmail' => $user instanceof MustVerifyEmail,
             'status' => session('status'),
             'profilePictureUrl' => $user->profile_picture
                 ? asset('storage/'.$user->profile_picture)
+                : null,
+            'tenant' => $membership && ! $membership->house->isArchived()
+                ? [
+                    'name' => $user->name,
+                    'house_address' => $membership->house->address,
+                    'room_type' => $membership->room_type,
+                    'residence_start_date' => $membership->residence_start_date?->toDateString(),
+                    'contract_end_date' => $membership->contract_end_date?->toDateString(),
+                    'parking_lot_number' => $membership->parking_lot_number,
+                ]
                 : null,
         ]);
     }

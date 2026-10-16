@@ -23,6 +23,7 @@ const props = defineProps<{
 }>();
 
 const copied = ref(false);
+const isEditing = ref(false);
 
 const form = useForm({
     name: props.houseSettings.name,
@@ -90,56 +91,108 @@ const copyCode = async () => {
                     </div>
                 </section>
 
-                <form
-                    class="space-y-4 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm"
-                    @submit.prevent="form.patch(route('house.update'))"
-                >
-                    <div>
-                        <InputLabel for="name" value="House name" />
-                        <TextInput id="name" class="mt-1 block w-full" v-model="form.name" required />
-                        <InputError class="mt-2" :message="form.errors.name" />
+                <section class="space-y-4 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
+                    <div
+                        v-if="!isEditing"
+                        class="space-y-5"
+                    >
+                        <div>
+                            <p class="text-sm text-slate-500">House name</p>
+                            <p class="mt-1 font-medium text-slate-900">{{ form.name }}</p>
+                        </div>
+                        <div>
+                            <p class="text-sm text-slate-500">Address</p>
+                            <p class="mt-1 whitespace-pre-line font-medium text-slate-900">
+                                {{ form.address || '—' }}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-sm text-slate-500">Rental due date</p>
+                            <p class="mt-1 font-medium text-slate-900">
+                                {{ form.rental_due_date || '—' }}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-sm text-slate-500">Number of rooms</p>
+                            <p class="mt-1 font-medium text-slate-900">
+                                {{ form.number_of_rooms || '—' }}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-sm text-slate-500">Description</p>
+                            <p class="mt-1 whitespace-pre-line font-medium text-slate-900">
+                                {{ form.description || '—' }}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-sm text-slate-500">Payment instructions</p>
+                            <p class="mt-1 whitespace-pre-line font-medium text-slate-900">
+                                {{ form.payment_instructions || '—' }}
+                            </p>
+                        </div>
+                        <PrimaryButton type="button" @click="isEditing = true">
+                            Edit Settings
+                        </PrimaryButton>
                     </div>
-                    <div>
-                        <InputLabel for="address" value="Address" />
-                        <TextInput id="address" class="mt-1 block w-full" v-model="form.address" />
-                    </div>
-                    <label>
-                        Address
-                        <textarea v-model="form.address"></textarea>
-                    </label>
-                    <div>
-                        <InputLabel for="rental_due_date" value="Rental due date" />
-                        <TextInput
-                            id="rental_due_date"
-                            class="mt-1 block w-full"
-                            v-model="form.rental_due_date"
-                        />
-                    </div>
-                    <div>
-                        <InputLabel for="number_of_rooms" value="Number of rooms" />
-                        <TextInput
-                            id="number_of_rooms"
-                            class="mt-1 block w-full"
-                            v-model="form.number_of_rooms"
-                        />
-                    </div>
-                    <div>
-                        <InputLabel for="description" value="Description" />
-                        <TextArea id="description" class="mt-1 block w-full" v-model="form.description" />
-                    </div>
-                    <div>
-                        <InputLabel for="payment_instructions" value="Payment instructions" />
-                        <TextArea
-                            id="payment_instructions"
-                            class="mt-1 block w-full"
-                            v-model="form.payment_instructions"
-                        />
-                        <p class="mt-1 text-xs text-slate-500">
-                            Shown in the Mark as Paid confirmation. Bank, DuitNow, or who to pay.
-                        </p>
-                    </div>
-                    <PrimaryButton :disabled="form.processing">Save settings</PrimaryButton>
-                </form>
+
+                    <form
+                        v-else
+                        class="space-y-4"
+                        @submit.prevent="
+                            form.patch(route('house.update'), {
+                                onSuccess: () => {
+                                    isEditing = false;
+                                },
+                            })
+                        "
+                    >
+                        <div>
+                            <InputLabel for="name" value="House name" />
+                            <TextInput id="name" class="mt-1 block w-full" v-model="form.name" required />
+                            <InputError class="mt-2" :message="form.errors.name" />
+                        </div>
+                        <div>
+                            <InputLabel for="address" value="Address" />
+                            <textarea
+                                id="address"
+                                v-model="form.address"
+                                class="mt-1 w-full rounded-lg border-slate-200 p-3"
+                            ></textarea>
+                        </div>
+                        <div>
+                            <InputLabel for="rental_due_date" value="Rental due date" />
+                            <TextInput
+                                id="rental_due_date"
+                                class="mt-1 block w-full"
+                                v-model="form.rental_due_date"
+                            />
+                        </div>
+                        <div>
+                            <InputLabel for="number_of_rooms" value="Number of rooms" />
+                            <TextInput
+                                id="number_of_rooms"
+                                class="mt-1 block w-full"
+                                v-model="form.number_of_rooms"
+                            />
+                        </div>
+                        <div>
+                            <InputLabel for="description" value="Description" />
+                            <TextArea id="description" class="mt-1 block w-full" v-model="form.description" />
+                        </div>
+                        <div>
+                            <InputLabel for="payment_instructions" value="Payment instructions" />
+                            <TextArea
+                                id="payment_instructions"
+                                class="mt-1 block w-full"
+                                v-model="form.payment_instructions"
+                            />
+                            <p class="mt-1 text-xs text-slate-500">
+                                Shown in the Mark as Paid confirmation. Bank, DuitNow, or who to pay.
+                            </p>
+                        </div>
+                        <PrimaryButton :disabled="form.processing">Save</PrimaryButton>
+                    </form>
+                </section>
             </div>
         </div>
     </AuthenticatedLayout>

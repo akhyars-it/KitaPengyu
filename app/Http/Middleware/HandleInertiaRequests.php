@@ -52,6 +52,7 @@ class HandleInertiaRequests extends Middleware
                 'role' => $membership->role->value,
                 'is_admin' => $membership->isAdmin(),
                 'payment_instructions' => $membership->house->payment_instructions,
+                'description' => $membership->house->description,
             ] : null,
             'flash' => [
                 'status' => $request->session()->get('status'),

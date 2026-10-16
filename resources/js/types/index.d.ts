@@ -12,6 +12,7 @@ export interface SharedHouse {
     role: 'admin' | 'housemate';
     is_admin: boolean;
     payment_instructions: string | null;
+    description: string | null;
 }
 
 export interface UnreadNotification {
