@@ -68,7 +68,7 @@ const markAsRead = (id: string) => {
                             </NavLink>
                             <NavLink
                                 :href="route('payments.index')"
-                                :active="route().current('payments.index')"
+                                :active="route().current('payments.*')"
                             >
                                 Payments
                             </NavLink>
@@ -253,7 +253,7 @@ const markAsRead = (id: string) => {
                         </ResponsiveNavLink>
                         <ResponsiveNavLink
                             :href="route('payments.index')"
-                            :active="route().current('payments.index')"
+                            :active="route().current('payments.*')"
                         >
                             Payments
                         </ResponsiveNavLink>

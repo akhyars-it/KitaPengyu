@@ -56,6 +56,11 @@ class DashboardController extends Controller
                 ),
                 'my_share_sen' => $mine?->amount_sen,
                 'my_status' => $mine?->payment_status->value,
+                'share' => $mine === null ? null : [
+                    'id' => $mine->id,
+                    'amount_sen' => $mine->amount_sen,
+                    'status' => $mine->payment_status->value,
+                ],
                 'unpaid_count' => $expense->participants
                     ->filter(fn ($participant) => $participant->payment_status !== PaymentStatus::Paid)
                     ->count(),

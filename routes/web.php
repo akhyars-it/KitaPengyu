@@ -47,6 +47,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/expenses/{expense}', [ExpenseController::class, 'show'])->name('expenses.show');
 
         Route::get('/payments', [PaymentController::class, 'index'])->name('payments.index');
+        Route::post('/payments', [PaymentController::class, 'store'])->name('payments.store');
         Route::post('/participants/{participant}/mark-paid', [PaymentController::class, 'markPaid'])->name('payments.mark-paid');
 
         Route::get('/housemates', [HouseMemberController::class, 'index'])->name('housemates.index');

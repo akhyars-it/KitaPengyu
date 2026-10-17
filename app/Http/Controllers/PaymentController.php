@@ -2,48 +2,134 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\PaymentStatus;
 use App\Http\Requests\Expense\MarkPaidRequest;
 use App\Models\ExpenseParticipant;
 use App\Models\House;
+use App\Models\Payment;
 use App\Notifications\PaymentConfirmedNotification;
 use App\Notifications\PaymentPendingNotification;
 use App\Notifications\PaymentRejectedNotification;
+use App\Services\AuditLogger;
 use App\Services\ExpenseService;
 use App\Support\DocumentStorage;
+use App\Support\Money;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class PaymentController extends Controller
 {
-    public function __construct(private DocumentStorage $documents) {}
+    public function __construct(
+        private DocumentStorage $documents,
+        private AuditLogger $audit,
+    ) {}
 
     public function index(Request $request): Response
     {
         /** @var House $house */
         $house = $request->attributes->get('house');
 
-        $history = $request->user()
+        $shares = $request->user()
             ->expenseParticipations()
             ->whereHas('expense', fn ($query) => $query->where('house_id', $house->id))
             ->with('expense')
             ->latest()
-            ->get()
+            ->get();
+
+        $history = $shares->map(fn (ExpenseParticipant $participant) => [
+            'id' => $participant->id,
+            'date' => ($participant->paid_at ?? $participant->created_at)?->format('d/m/Y'),
+            'expense' => $participant->expense->name,
+            'month' => $participant->expense->year_month,
+            'amount_sen' => $participant->amount_sen,
+            'status' => $participant->payment_status->value,
+            'payment_proof_path' => $participant->payment_proof_path,
+            'payment_proof_url' => $this->documents->temporaryUrl($participant->payment_proof_path),
+        ]);
+
+        $unpaid = $shares
+            ->filter(fn (ExpenseParticipant $participant) => $participant->payment_status === PaymentStatus::Unpaid)
+            ->values()
             ->map(fn (ExpenseParticipant $participant) => [
                 'id' => $participant->id,
-                'date' => ($participant->paid_at ?? $participant->created_at)?->format('d/m/Y'),
                 'expense' => $participant->expense->name,
                 'month' => $participant->expense->year_month,
                 'amount_sen' => $participant->amount_sen,
-                'status' => $participant->payment_status->value,
-                'payment_proof_path' => $participant->payment_proof_path,
-                'payment_proof_url' => $this->documents->temporaryUrl($participant->payment_proof_path),
             ]);
 
         return Inertia::render('Payments/Index', [
+            'unpaid' => $unpaid,
             'history' => $history,
         ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'expense_participant_ids' => ['required', 'array', 'min:1'],
+            'expense_participant_ids.*' => ['integer', 'distinct', 'exists:expense_participants,id'],
+            'receipt' => ['required', 'file', 'image', 'max:10240'],
+            'notes' => ['nullable', 'string'],
+        ]);
+
+        /** @var House|null $house */
+        $house = $request->attributes->get('house');
+
+        $shares = ExpenseParticipant::query()
+            ->whereIn('id', $validated['expense_participant_ids'])
+            ->where('user_id', $request->user()->id)
+            ->where('payment_status', PaymentStatus::Unpaid)
+            ->when(
+                $house !== null,
+                fn ($query) => $query->whereHas('expense', fn ($expense) => $expense->where('house_id', $house->id)),
+            )
+            ->get();
+
+        if ($shares->count() !== count($validated['expense_participant_ids'])) {
+            throw ValidationException::withMessages([
+                'expense_participant_ids' => 'One or more selected expenses cannot be paid.',
+            ]);
+        }
+
+        $receiptPath = $request->file('receipt')->store('payment-receipts', 's3');
+
+        DB::transaction(function () use ($request, $house, $shares, $receiptPath, $validated): void {
+            $payment = Payment::query()->create([
+                'user_id' => $request->user()->id,
+                'house_id' => $house?->id,
+                'amount' => Money::fromSen((int) $shares->sum('amount_sen')),
+                'receipt_path' => $receiptPath,
+                'notes' => $validated['notes'] ?? null,
+                'paid_at' => now(),
+            ]);
+
+            foreach ($shares as $share) {
+                $payment->paymentAllocations()->create([
+                    'expense_participant_id' => $share->id,
+                    'allocated_amount' => Money::fromSen($share->amount_sen),
+                ]);
+
+                $share->update([
+                    'payment_status' => PaymentStatus::PendingVerification,
+                    'paid_at' => now(),
+                    'payment_proof_path' => $receiptPath,
+                    'verified_by' => null,
+                    'verified_at' => null,
+                ]);
+
+                $this->audit->paymentPending($share, $request->user());
+            }
+        });
+
+        foreach ($shares as $share) {
+            $this->notifyHouseAdmin($share, new PaymentPendingNotification($share, $request->user()));
+        }
+
+        return back()->with('status', 'Payment submitted and waiting for admin confirmation.');
     }
 
     public function markPaid(MarkPaidRequest $request, ExpenseParticipant $participant, ExpenseService $expenses): RedirectResponse
