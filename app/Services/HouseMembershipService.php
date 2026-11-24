@@ -8,6 +8,7 @@ use App\Enums\PaymentStatus;
 use App\Models\House;
 use App\Models\HouseMember;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -25,7 +26,7 @@ class HouseMembershipService
     {
         $this->assertNoActiveHouse($user);
 
-        return DB::transaction(function () use ($user, $attributes) {
+        return $this->guardOneActiveHouse(fn () => DB::transaction(function () use ($user, $attributes) {
             $house = House::query()->create([
                 ...$attributes,
                 'house_code' => $this->codes->unique(),
@@ -44,7 +45,7 @@ class HouseMembershipService
             $this->audit->houseCreated($house, $user);
 
             return $house;
-        });
+        }));
     }
 
     public function join(User $user, string $code): House
@@ -63,7 +64,7 @@ class HouseMembershipService
             ]);
         }
 
-        return DB::transaction(function () use ($user, $house) {
+        return $this->guardOneActiveHouse(fn () => DB::transaction(function () use ($user, $house) {
             $existing = HouseMember::query()
                 ->where('house_id', $house->id)
                 ->where('user_id', $user->id)
@@ -91,7 +92,7 @@ class HouseMembershipService
             $this->audit->memberJoined($member, $user, $existing !== null);
 
             return $house;
-        });
+        }));
     }
 
     public function leave(User $user, House $house): void
@@ -176,6 +177,24 @@ class HouseMembershipService
                 PaymentStatus::PendingVerification,
             ])
             ->exists();
+    }
+
+    /**
+     * Two simultaneous create/join requests can both pass
+     * assertNoActiveHouse(); the partial unique index then rejects the
+     * second. Report that as the same validation error, not a 500.
+     *
+     * @param  callable(): House  $callback
+     */
+    private function guardOneActiveHouse(callable $callback): House
+    {
+        try {
+            return $callback();
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages([
+                'house' => 'You already belong to a house. Leave it before creating or joining another.',
+            ]);
+        }
     }
 
     private function assertNoActiveHouse(User $user): void

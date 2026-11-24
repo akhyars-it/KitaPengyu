@@ -21,7 +21,9 @@ class StoreDepositRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'user_id' => ['required', 'integer', 'exists:users,id'],
+            // Checked against this house's active members in withValidator(),
+            // which answers the same for unknown users and outsiders.
+            'user_id' => ['required', 'integer'],
             'name' => ['nullable', 'string', 'max:255'],
             'amount' => ['required', 'string', new RinggitAmount],
         ];

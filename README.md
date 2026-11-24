@@ -27,7 +27,6 @@ The product answers one question, stated on `resources/js/Pages/Welcome.vue`: wh
 | Routing in the browser | Ziggy (`tightenco/ziggy`) |
 | CSS | Tailwind CSS 3, `@tailwindcss/forms`, `@tailwindcss/vite` |
 | Auth scaffolding | Laravel Breeze (session). Google sign-in via Laravel Socialite. |
-| Installed, unused in application code | Laravel Sanctum. `User` does not use `HasApiTokens`, and no route issues API tokens. |
 | Database | **PostgreSQL in production** (required). SQLite for local development and tests (`DB_CONNECTION=sqlite` in `.env.example`). MySQL and MariaDB are not supported: the one-active-house-per-user rule is a partial unique index (`... WHERE status = 'active'`), which they cannot create. |
 | Sessions, cache, queues | Database drivers (`SESSION_DRIVER`, `CACHE_STORE`, `QUEUE_CONNECTION` = `database`) |
 | File storage | One private S3-compatible disk, `documents` (`league/flysystem-aws-s3-v3`, `AWS_*` variables, path-style endpoints), for expense receipts, payment proofs and batch receipts, served only through 15-minute signed URLs. Profile pictures use `AVATAR_DISK` (`documents` in production, `public` locally) and are served by the authenticated `/avatars/{user}` route. |
@@ -657,7 +656,7 @@ There is exactly one admin transition path: `HouseMembershipService::transferAdm
 
 #### Security
 
-- Session authentication with CSRF on web routes. There is no JWT and no first-party token API. Sanctum is installed and unused.
+- Session authentication with CSRF on web routes. There is no JWT and no token API.
 - Passwords are hashed. `password` and `remember_token` are hidden on `User`.
 - Login and house-join are rate-limited (5 attempts). Email verification routes are throttled to 6 per minute.
 - Authorization is enforced in three places: route middleware, policies, and service-level checks (share ownership, active membership, house id match). Cross-house expense and deposit access returns 404.
@@ -802,19 +801,30 @@ The only scheduled command is `expenses:generate-recurring`, hourly, in `Asia/Ku
 
 #### Tests
 
-PHPUnit uses an in-memory SQLite database (`phpunit.xml`: `DB_CONNECTION=sqlite`, `DB_DATABASE=:memory:`), array cache, array session, and the sync queue.
+PHPUnit uses an in-memory SQLite database by default (`phpunit.xml`), array cache, array session, and the sync queue. CI also runs the whole suite on PostgreSQL 16, which matters: SQLite ignores row locks, and PostgreSQL rejects some locking queries SQLite accepts. To run it against PostgreSQL locally, export `DB_CONNECTION=pgsql` plus `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` and an empty `DB_URL` before `php artisan test`.
 
 ```sh
 composer test
 php artisan test
 php artisan test --filter=SplitCalculatorTest
+composer analyse          # Larastan, level 6
+npm test                  # Vitest (frontend guards and error banner)
+npx vue-tsc --noEmit
 ```
+
+`.github/workflows/ci.yml` runs all of the above, Pint, `composer audit` and `npm audit` on every push to `main` and every pull request.
+
+#### Payment ledger
+
+`php artisan payments:reconcile` checks that every batch payment's `amount_sen` equals the sum of its allocations and that each allocation equals its share. It exits non-zero and lists the payments that do not reconcile.
 
 Suites that cover the domain:
 
 | Test | What it locks in |
 | --- | --- |
 | `tests/Unit/SplitCalculatorTest.php` | Equal, custom, and percentage sen math |
+| `tests/Feature/CrossHouseAccessTest.php` | Every house-scoped route denied to another house's admin, with nothing changed |
+| `tests/Feature/StateTransitionLockingTest.php` | Payment, deposit and expense transitions re-checked under row locks |
 | `tests/Feature/HouseFlowTest.php` | Create, join, leave, archive |
 | `tests/Feature/HouseTenantDetailsTest.php` | Tenant fields on members |
 | `tests/Feature/ExpensePaymentTest.php` | Expense and single-share payment flow |

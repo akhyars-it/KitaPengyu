@@ -72,9 +72,11 @@ class PaymentController extends Controller
     {
         $validated = $request->validate([
             'expense_participant_ids' => ['required', 'array', 'min:1'],
-            'expense_participant_ids.*' => ['integer', 'distinct', 'exists:expense_participants,id'],
-            'receipt' => ['required', 'file', 'image', 'max:10240'],
-            'notes' => ['nullable', 'string'],
+            // No exists: rule: payableShares() gives one answer for ids that
+            // do not exist and ids that belong to someone else.
+            'expense_participant_ids.*' => ['integer', 'distinct'],
+            'receipt' => DocumentStorage::REQUIRED_RULES,
+            'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
         /** @var House|null $house */

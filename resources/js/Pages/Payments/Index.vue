@@ -52,7 +52,7 @@ const toggleShare = (id: number, checked: boolean) => {
 };
 
 const submit = () => {
-    form.post('/payments', {
+    form.post(route('payments.store'), {
         forceFormData: true,
         onSuccess: () => form.reset('expense_participant_ids', 'receipt', 'notes'),
     });
@@ -114,7 +114,7 @@ const submit = () => {
                             <input
                                 id="receipt"
                                 type="file"
-                                accept="image/*"
+                                accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
                                 class="mt-1 block w-full text-sm text-slate-600 file:me-4 file:rounded-xl file:border-0 file:bg-slate-900 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-slate-800"
                                 @change="
                                     form.receipt =

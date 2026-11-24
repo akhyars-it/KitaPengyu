@@ -12,6 +12,7 @@ use App\Services\HouseMembershipService;
 use App\Support\Avatars;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -96,7 +97,13 @@ class HouseMemberController extends Controller
         $this->authorize('manageMembers', $house);
 
         $validated = $request->validate([
-            'member_id' => ['required', 'integer', 'exists:house_members,id'],
+            // Scoped to this house, so other houses' member ids look the
+            // same as ids that do not exist.
+            'member_id' => [
+                'required',
+                'integer',
+                Rule::exists('house_members', 'id')->where('house_id', $house->id),
+            ],
         ]);
 
         $to = HouseMember::query()->where('house_id', $house->id)->findOrFail($validated['member_id']);

@@ -137,7 +137,9 @@ class CrossHouseAccessTest extends TestCase
 
         $this->assertDenied($this->actingAs($this->attacker)->patch(route('housemates.update', $member), ['room_type' => 'Hijacked']));
         $this->assertDenied($this->actingAs($this->attacker)->delete(route('housemates.destroy', $member)));
-        $this->assertDenied($this->actingAs($this->attacker)->post(route('house.transfer-admin'), ['member_id' => $member->id]));
+        $this->actingAs($this->attacker)
+            ->post(route('house.transfer-admin'), ['member_id' => $member->id])
+            ->assertSessionHasErrors('member_id');
 
         $member->refresh();
         $this->assertNull($member->room_type);

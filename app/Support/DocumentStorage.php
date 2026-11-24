@@ -16,7 +16,18 @@ final class DocumentStorage
 {
     public const DISK = 'documents';
 
+    /**
+     * The one upload rule for receipts and payment proofs: JPG, PNG or PDF,
+     * up to 5 MB. Use RULES for optional uploads, REQUIRED_RULES otherwise.
+     */
     public const RULES = ['nullable', 'file', 'max:5120', 'mimes:jpg,jpeg,png,pdf'];
+
+    public const REQUIRED_RULES = ['required', 'file', 'max:5120', 'mimes:jpg,jpeg,png,pdf'];
+
+    /**
+     * For <input accept>, kept beside the rule so the two never drift.
+     */
+    public const ACCEPT = '.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf';
 
     public const URL_TTL_MINUTES = 15;
 
