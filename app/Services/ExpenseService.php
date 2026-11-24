@@ -39,6 +39,7 @@ class ExpenseService
         array $responsibleUserIds,
         array $customAmounts = [],
         array $percentages = [],
+        ?UploadedFile $receipt = null,
     ): Expense {
         $this->assertActiveMembers($house, $responsibleUserIds);
 
@@ -49,16 +50,19 @@ class ExpenseService
             : [];
         $shares = $this->shares($method, $amountSen, $responsibleUserIds, $admin->id, $customAmounts, $percentages);
 
-        return DB::transaction(function () use ($house, $admin, $attributes, $shares, $percentages) {
-            $expense = $house->expenses()->create([
-                ...$attributes,
-                'created_by' => $admin->id,
-            ]);
+        return $this->withUploadedReceipt($receipt, function (?string $receiptPath) use ($house, $admin, $attributes, $shares, $percentages) {
+            return DB::transaction(function () use ($house, $admin, $attributes, $shares, $percentages, $receiptPath) {
+                $expense = $house->expenses()->create([
+                    ...$attributes,
+                    ...($receiptPath !== null ? ['receipt_path' => $receiptPath] : []),
+                    'created_by' => $admin->id,
+                ]);
 
-            $this->syncParticipants($expense, $shares, $percentages);
-            $this->audit->expenseCreated($expense, $admin);
+                $this->syncParticipants($expense, $shares, $percentages);
+                $this->audit->expenseCreated($expense, $admin);
 
-            return $expense;
+                return $expense;
+            });
         });
     }
 
@@ -76,6 +80,7 @@ class ExpenseService
         array $responsibleUserIds,
         array $customAmounts = [],
         array $percentages = [],
+        ?UploadedFile $receipt = null,
     ): Expense {
         $this->assertActiveMembers($house, $responsibleUserIds);
 
@@ -86,7 +91,7 @@ class ExpenseService
             : [];
         $shares = $this->shares($method, $amountSen, $responsibleUserIds, $admin->id, $customAmounts, $percentages);
 
-        return DB::transaction(function () use ($expense, $admin, $attributes, $shares, $percentages) {
+        return $this->withUploadedReceipt($receipt, fn (?string $receiptPath) => DB::transaction(function () use ($expense, $admin, $attributes, $shares, $percentages, $receiptPath) {
             // Lock the expense and its shares, then re-check: a housemate may
             // have submitted a payment since the policy check ran.
             $locked = $this->lockUnlockedExpense(
@@ -95,6 +100,12 @@ class ExpenseService
             );
             $previousAmountSen = $locked->amount_sen;
             $previousMethod = $locked->split_method;
+
+            if ($receiptPath !== null) {
+                // The old file goes only once the new path is committed.
+                $this->documents->deleteAfterCommit($locked->receipt_path);
+                $attributes['receipt_path'] = $receiptPath;
+            }
 
             $locked->update($attributes);
             $locked->participants()->delete();
@@ -105,7 +116,29 @@ class ExpenseService
             $expense->setRawAttributes($locked->getAttributes(), true);
 
             return $locked;
-        });
+        }));
+    }
+
+    /**
+     * Upload the receipt (if any), run the write, and delete the new file
+     * again if the write throws, so failed saves leave no orphans.
+     *
+     * @template T
+     *
+     * @param  callable(?string): T  $write
+     * @return T
+     */
+    private function withUploadedReceipt(?UploadedFile $receipt, callable $write): mixed
+    {
+        $receiptPath = $receipt !== null ? $this->documents->storeReceipt($receipt) : null;
+
+        try {
+            return $write($receiptPath);
+        } catch (Throwable $exception) {
+            $this->documents->delete($receiptPath);
+
+            throw $exception;
+        }
     }
 
     public function delete(Expense $expense): void
@@ -127,10 +160,9 @@ class ExpenseService
 
         // Upload outside the transaction so the row lock is held briefly.
         $newProof = $paymentProof !== null ? $this->documents->storeProof($paymentProof) : null;
-        $replacedProof = null;
 
         try {
-            DB::transaction(function () use ($participant, $user, $newProof, &$replacedProof): void {
+            DB::transaction(function () use ($participant, $user, $newProof): void {
                 $locked = $this->lockParticipant($participant);
                 $this->assertStatus($locked, PaymentStatus::Unpaid, 'This share is not waiting to be marked as paid.');
 
@@ -142,7 +174,7 @@ class ExpenseService
                 ];
 
                 if ($newProof !== null) {
-                    $replacedProof = $this->exclusivelyOwnedProof($locked);
+                    $this->documents->deleteAfterCommit($this->exclusivelyOwnedProof($locked));
                     $payload['payment_proof_path'] = $newProof;
                 }
 
@@ -155,8 +187,6 @@ class ExpenseService
 
             throw $exception;
         }
-
-        $this->documents->delete($replacedProof);
     }
 
     public function confirm(ExpenseParticipant $participant, User $admin): void

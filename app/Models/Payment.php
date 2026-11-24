@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Facades\Storage;
 
 #[Fillable([
     'user_id',
@@ -18,13 +17,6 @@ use Illuminate\Support\Facades\Storage;
 ])]
 class Payment extends Model
 {
-    /**
-     * @var list<string>
-     */
-    protected $appends = [
-        'receipt_url',
-    ];
-
     protected function casts(): array
     {
         return [
@@ -46,14 +38,5 @@ class Payment extends Model
     public function paymentAllocations(): HasMany
     {
         return $this->hasMany(PaymentAllocation::class);
-    }
-
-    public function getReceiptUrlAttribute(): ?string
-    {
-        if ($this->receipt_path === null || $this->receipt_path === '') {
-            return null;
-        }
-
-        return Storage::disk('s3')->url($this->receipt_path);
     }
 }

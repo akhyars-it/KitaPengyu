@@ -56,6 +56,7 @@ class ExpenseController extends Controller
             array_map('intval', $request->input('responsible_user_ids', [])),
             $request->input('custom_amounts', []),
             $request->input('percentages', []),
+            $request->file('receipt'),
         );
 
         return redirect()->route('dashboard', ['month' => $request->string('year_month')])
@@ -169,6 +170,7 @@ class ExpenseController extends Controller
             array_map('intval', $request->input('responsible_user_ids', [])),
             $request->input('custom_amounts', []),
             $request->input('percentages', []),
+            $request->file('receipt'),
         );
 
         return redirect()->route('expenses.show', $expense)->with('status', 'Expense updated.');
@@ -204,14 +206,6 @@ class ExpenseController extends Controller
                 ? $request->integer('recurrence_day_of_month')
                 : null,
         ];
-
-        if ($request->hasFile('receipt')) {
-            $existing = $request->route('expense');
-            $attributes['receipt_path'] = $this->documents->storeReceipt(
-                $request->file('receipt'),
-                $existing instanceof Expense ? $existing->receipt_path : null,
-            );
-        }
 
         return $attributes;
     }

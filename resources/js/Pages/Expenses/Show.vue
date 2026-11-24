@@ -156,8 +156,8 @@ const destroyExpense = () => {
                         {{ expense.description }}
                     </p>
                     <a
-                        v-if="expense.receipt_url || expense.receipt_path"
-                        :href="expense.receipt_url || expense.receipt_path || undefined"
+                        v-if="expense.receipt_url"
+                        :href="expense.receipt_url"
                         target="_blank"
                         rel="noopener"
                         class="mt-5 inline-flex h-11 items-center rounded-2xl bg-slate-900 px-4 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
@@ -206,15 +206,8 @@ const destroyExpense = () => {
                                     Mark as paid
                                 </PrimaryButton>
                                 <a
-                                    v-if="
-                                        participant.payment_proof_url ||
-                                        participant.payment_proof_path
-                                    "
-                                    :href="
-                                        participant.payment_proof_url ||
-                                        participant.payment_proof_path ||
-                                        undefined
-                                    "
+                                    v-if="participant.payment_proof_url"
+                                    :href="participant.payment_proof_url"
                                     target="_blank"
                                     rel="noopener"
                                     class="inline-flex h-11 items-center rounded-2xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"

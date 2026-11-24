@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Support\DocumentStorage;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Storage;
 
@@ -13,6 +14,6 @@ abstract class TestCase extends BaseTestCase
 
         $this->withoutVite();
 
-        Storage::fake('supabase');
+        Storage::fake(DocumentStorage::DISK);
     }
 }

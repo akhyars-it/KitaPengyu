@@ -17,6 +17,7 @@ use App\Models\Payment;
 use App\Models\PaymentAllocation;
 use App\Models\User;
 use App\Services\ExpenseService;
+use App\Support\DocumentStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -34,14 +35,6 @@ use Tests\TestCase;
 class StateTransitionLockingTest extends TestCase
 {
     use CreatesHouses, RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        Storage::fake('s3');
-        Storage::fake('supabase');
-    }
 
     public function test_confirm_refuses_when_the_share_was_already_confirmed(): void
     {
@@ -78,7 +71,7 @@ class StateTransitionLockingTest extends TestCase
             UploadedFile::fake()->image('proof.jpg'),
         ));
 
-        $this->assertSame([], Storage::disk('supabase')->allFiles());
+        $this->assertSame([], Storage::disk(DocumentStorage::DISK)->allFiles());
         $this->assertSame(0, AuditLog::query()->where('action', 'payment_pending')->count());
     }
 
@@ -143,7 +136,7 @@ class StateTransitionLockingTest extends TestCase
         $response->assertSessionHasErrors('expense_participant_ids');
         $this->assertSame(1, Payment::query()->count());
         $this->assertSame(1, PaymentAllocation::query()->count());
-        $this->assertCount(1, Storage::disk('s3')->allFiles());
+        $this->assertCount(1, Storage::disk(DocumentStorage::DISK)->allFiles());
     }
 
     public function test_a_failed_batch_payment_rolls_back_and_deletes_its_receipt(): void
@@ -165,7 +158,7 @@ class StateTransitionLockingTest extends TestCase
 
         $this->assertSame(PaymentStatus::Unpaid, $share->fresh()->payment_status);
         $this->assertSame(0, Payment::query()->count());
-        $this->assertSame([], Storage::disk('s3')->allFiles());
+        $this->assertSame([], Storage::disk(DocumentStorage::DISK)->allFiles());
     }
 
     public function test_deduction_refuses_when_the_deposit_was_refunded_meanwhile(): void

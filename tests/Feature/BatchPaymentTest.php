@@ -11,6 +11,7 @@ use App\Models\Payment;
 use App\Models\PaymentAllocation;
 use App\Models\User;
 use App\Notifications\PaymentPendingNotification;
+use App\Support\DocumentStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -21,13 +22,6 @@ use Tests\TestCase;
 class BatchPaymentTest extends TestCase
 {
     use CreatesHouses, RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        Storage::fake('s3');
-    }
 
     public function test_dashboard_includes_the_tenant_share_id_for_unpaid_expenses(): void
     {
@@ -100,7 +94,7 @@ class BatchPaymentTest extends TestCase
         $this->assertSame('Maybank transfer', $payment->notes);
         $this->assertNotNull($payment->paid_at);
         $this->assertStringStartsWith('payment-receipts/', $payment->receipt_path);
-        Storage::disk('s3')->assertExists($payment->receipt_path);
+        Storage::disk(DocumentStorage::DISK)->assertExists($payment->receipt_path);
 
         $this->assertSame(2, PaymentAllocation::query()->count());
         $this->assertSame('25.50', $wifi->fresh()->paymentAllocation->allocated_amount);
@@ -203,7 +197,7 @@ class BatchPaymentTest extends TestCase
         $this->assertNull($share->payment_proof_path);
         $this->assertDatabaseMissing('payment_allocations', ['expense_participant_id' => $share->id]);
         $this->assertModelMissing($firstPayment);
-        Storage::disk('s3')->assertExists($firstPayment->receipt_path);
+        Storage::disk(DocumentStorage::DISK)->assertExists($firstPayment->receipt_path);
 
         $this->payBatch($ali, [$share->id])->assertSessionHasNoErrors();
 
@@ -229,13 +223,11 @@ class BatchPaymentTest extends TestCase
         $this->assertSame('500.00', $payment->amount);
         $this->assertSame([$rent->id], $payment->paymentAllocations()->pluck('expense_participant_id')->all());
         $this->assertSame($payment->receipt_path, $rent->fresh()->payment_proof_path);
-        Storage::disk('s3')->assertExists($payment->receipt_path);
+        Storage::disk(DocumentStorage::DISK)->assertExists($payment->receipt_path);
     }
 
     public function test_paying_a_single_share_after_rejection_does_not_delete_the_shared_batch_receipt(): void
     {
-        // In production the s3 and supabase disks share one bucket.
-        Storage::set('supabase', Storage::disk('s3'));
 
         [$admin, $house] = $this->createHouseWithAdmin();
         $ali = $this->addHousemate($house);
@@ -254,15 +246,14 @@ class BatchPaymentTest extends TestCase
             ])
             ->assertSessionHasNoErrors();
 
-        Storage::disk('s3')->assertExists($receipt);
+        Storage::disk(DocumentStorage::DISK)->assertExists($receipt);
         $this->assertSame($receipt, $rent->fresh()->payment_proof_path);
         $this->assertNotSame($receipt, $wifi->fresh()->payment_proof_path);
-        Storage::disk('s3')->assertExists($wifi->fresh()->payment_proof_path);
+        Storage::disk(DocumentStorage::DISK)->assertExists($wifi->fresh()->payment_proof_path);
     }
 
     public function test_mark_paid_never_deletes_a_proof_still_referenced_elsewhere(): void
     {
-        Storage::set('supabase', Storage::disk('s3'));
 
         [$admin, $house] = $this->createHouseWithAdmin();
         $ali = $this->addHousemate($house);
@@ -270,7 +261,7 @@ class BatchPaymentTest extends TestCase
         $wifi = $this->createShare($house, $admin, $ali, 3333);
 
         // Legacy row rejected before the fix: still points at the batch receipt.
-        Storage::disk('s3')->put('payment-receipts/batch.jpg', 'receipt');
+        Storage::disk(DocumentStorage::DISK)->put('payment-receipts/batch.jpg', 'receipt');
         $rent->update(['payment_proof_path' => 'payment-receipts/batch.jpg']);
         $wifi->update(['payment_proof_path' => 'payment-receipts/batch.jpg']);
 
@@ -278,7 +269,7 @@ class BatchPaymentTest extends TestCase
             ->post(route('payments.mark-paid', $wifi), ['payment_proof' => UploadedFile::fake()->image('p.jpg')])
             ->assertSessionHasNoErrors();
 
-        Storage::disk('s3')->assertExists('payment-receipts/batch.jpg');
+        Storage::disk(DocumentStorage::DISK)->assertExists('payment-receipts/batch.jpg');
     }
 
     public function test_batch_payment_recovers_from_a_stale_allocation_left_by_an_old_rejection(): void

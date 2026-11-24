@@ -18,7 +18,6 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -85,7 +84,7 @@ class PaymentController extends Controller
         $shareIds = $validated['expense_participant_ids'];
         $this->payableShares($request, $house, $shareIds); // fail fast before uploading
 
-        $receiptPath = $request->file('receipt')->store('payment-receipts', 's3');
+        $receiptPath = $this->documents->storeBatchReceipt($request->file('receipt'));
 
         try {
             $shares = DB::transaction(function () use ($request, $house, $shareIds, $receiptPath, $validated, $expenses) {
@@ -128,7 +127,7 @@ class PaymentController extends Controller
                 return $shares;
             });
         } catch (Throwable $exception) {
-            Storage::disk('s3')->delete($receiptPath);
+            $this->documents->delete($receiptPath);
 
             throw $exception;
         }

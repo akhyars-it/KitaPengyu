@@ -5,10 +5,18 @@ namespace Tests\Feature;
 use App\Enums\PaymentStatus;
 use App\Models\Expense;
 use App\Models\ExpenseParticipant;
+use App\Models\House;
+use App\Models\Payment;
+use App\Models\User;
+use App\Services\ExpenseService;
 use App\Support\DocumentStorage;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+use Mockery;
+use RuntimeException;
 use Tests\Concerns\CreatesHouses;
 use Tests\TestCase;
 
@@ -192,5 +200,174 @@ class DocumentUploadTest extends TestCase
                 ->where('expense.participants.0.payment_proof_path', $participant->fresh()->payment_proof_path)
                 ->has('expense.participants.0.payment_proof_url')
             );
+    }
+
+    public function test_a_failed_split_while_replacing_a_receipt_keeps_the_old_file(): void
+    {
+        [$admin, $house, $expense, $ali] = $this->expenseWithReceipt();
+        $originalPath = $expense->receipt_path;
+
+        $this->actingAs($admin)
+            ->put(route('expenses.update', $expense), [
+                ...$this->expensePayload(),
+                'split_method' => 'custom',
+                'responsible_user_ids' => [$admin->id, $ali->id],
+                'custom_amounts' => [$admin->id => '5.00', $ali->id => '5.00'], // total is RM20
+                'receipt' => UploadedFile::fake()->create('new.pdf', 120, 'application/pdf'),
+            ])
+            ->assertSessionHasErrors('participants');
+
+        $this->assertSame($originalPath, $expense->fresh()->receipt_path);
+        Storage::disk(DocumentStorage::DISK)->assertExists($originalPath);
+        $this->assertSame([$originalPath], Storage::disk(DocumentStorage::DISK)->allFiles());
+    }
+
+    public function test_a_failed_split_when_creating_an_expense_uploads_nothing(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+
+        $this->actingAs($admin)
+            ->post(route('expenses.store'), [
+                ...$this->expensePayload(),
+                'split_method' => 'custom',
+                'responsible_user_ids' => [$admin->id, $ali->id],
+                'custom_amounts' => [$admin->id => '1.00', $ali->id => '1.00'],
+                'receipt' => UploadedFile::fake()->image('receipt.jpg'),
+            ])
+            ->assertSessionHasErrors('participants');
+
+        $this->assertSame([], Storage::disk(DocumentStorage::DISK)->allFiles());
+    }
+
+    public function test_a_database_failure_while_replacing_a_receipt_removes_the_new_upload(): void
+    {
+        [$admin, $house, $expense] = $this->expenseWithReceipt();
+        $originalPath = $expense->receipt_path;
+        Expense::updating(fn () => throw new RuntimeException('simulated database failure'));
+
+        try {
+            app(ExpenseService::class)->update(
+                $expense,
+                $house,
+                $admin,
+                $this->serviceAttributes(),
+                [$admin->id],
+                receipt: UploadedFile::fake()->create('new.pdf', 120, 'application/pdf'),
+            );
+            $this->fail('The simulated failure should have propagated.');
+        } catch (RuntimeException) {
+            // expected
+        }
+
+        $this->assertSame($originalPath, $expense->fresh()->receipt_path);
+        $this->assertSame([$originalPath], Storage::disk(DocumentStorage::DISK)->allFiles());
+    }
+
+    public function test_a_payment_arriving_mid_edit_keeps_the_old_receipt_and_removes_the_new_upload(): void
+    {
+        [$admin, $house, $expense] = $this->expenseWithReceipt();
+        $originalPath = $expense->receipt_path;
+        $expense->participants()->update(['payment_status' => PaymentStatus::PendingVerification]);
+
+        try {
+            app(ExpenseService::class)->update(
+                $expense,
+                $house,
+                $admin,
+                $this->serviceAttributes(),
+                [$admin->id],
+                receipt: UploadedFile::fake()->create('new.pdf', 120, 'application/pdf'),
+            );
+            $this->fail('A locked expense must not be updated.');
+        } catch (ValidationException) {
+            // expected
+        }
+
+        $this->assertSame([$originalPath], Storage::disk(DocumentStorage::DISK)->allFiles());
+    }
+
+    public function test_signed_urls_never_fall_back_to_a_permanent_url(): void
+    {
+        $disk = Mockery::mock(FilesystemAdapter::class);
+        $disk->shouldReceive('temporaryUrl')->andThrow(new RuntimeException('signing not supported'));
+        $disk->shouldNotReceive('url');
+        Storage::set(DocumentStorage::DISK, $disk);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Could not create a signed URL');
+
+        app(DocumentStorage::class)->temporaryUrl('receipts/private.pdf');
+    }
+
+    public function test_models_no_longer_serialize_unsigned_document_urls(): void
+    {
+        [$admin, $house, $expense] = $this->expenseWithReceipt();
+        $participant = $expense->participants()->first();
+        $participant->update(['payment_proof_path' => 'proofs/p.jpg']);
+        $payment = Payment::query()->create([
+            'user_id' => $admin->id, 'house_id' => $house->id, 'amount' => '20.00',
+            'receipt_path' => 'payment-receipts/r.jpg', 'paid_at' => now(),
+        ]);
+
+        $this->assertArrayNotHasKey('receipt_url', $expense->fresh()->toArray());
+        $this->assertArrayNotHasKey('payment_proof_url', $participant->fresh()->toArray());
+        $this->assertArrayNotHasKey('receipt_url', $payment->fresh()->toArray());
+    }
+
+    public function test_documents_use_one_private_disk(): void
+    {
+        $this->assertSame('documents', DocumentStorage::DISK);
+        $this->assertSame('private', config('filesystems.disks.documents.visibility'));
+        $this->assertTrue(config('filesystems.disks.documents.throw'));
+        $this->assertArrayNotHasKey('supabase', config('filesystems.disks'));
+    }
+
+    /**
+     * @return array{0: User, 1: House, 2: Expense, 3: User}
+     */
+    private function expenseWithReceipt(): array
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+
+        $this->actingAs($admin)->post(route('expenses.store'), [
+            ...$this->expensePayload(),
+            'receipt' => UploadedFile::fake()->image('old.png'),
+        ])->assertSessionHasNoErrors();
+
+        $expense = Expense::query()->sole();
+        Storage::disk(DocumentStorage::DISK)->assertExists($expense->receipt_path);
+
+        return [$admin, $house, $expense, $ali];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function expensePayload(): array
+    {
+        return [
+            'name' => 'Water',
+            'category' => 'Water',
+            'amount' => '20.00',
+            'year_month' => '2026-10',
+            'split_method' => 'equal',
+            'responsible_user_ids' => [User::query()->value('id')],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serviceAttributes(): array
+    {
+        return [
+            'name' => 'Water',
+            'category' => 'Water',
+            'amount_sen' => 2000,
+            'year_month' => '2026-10',
+            'split_method' => 'equal',
+        ];
     }
 }

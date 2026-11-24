@@ -3,23 +3,36 @@
 namespace App\Support;
 
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 use Throwable;
 
+/**
+ * Receipts and payment proofs. Everything lives on one private bucket and
+ * is only ever exposed through short-lived signed URLs.
+ */
 final class DocumentStorage
 {
-    public const DISK = 'supabase';
+    public const DISK = 'documents';
 
     public const RULES = ['nullable', 'file', 'max:5120', 'mimes:jpg,jpeg,png,pdf'];
 
-    public function storeReceipt(UploadedFile $file, ?string $replacing = null): string
+    public const URL_TTL_MINUTES = 15;
+
+    public function storeReceipt(UploadedFile $file): string
     {
-        return $this->store($file, 'receipts', $replacing);
+        return $this->store($file, 'receipts');
     }
 
-    public function storeProof(UploadedFile $file, ?string $replacing = null): string
+    public function storeProof(UploadedFile $file): string
     {
-        return $this->store($file, 'proofs', $replacing);
+        return $this->store($file, 'proofs');
+    }
+
+    public function storeBatchReceipt(UploadedFile $file): string
+    {
+        return $this->store($file, 'payment-receipts');
     }
 
     public function delete(?string $path): void
@@ -29,6 +42,21 @@ final class DocumentStorage
         }
     }
 
+    /**
+     * Delete a file only once the surrounding transaction has committed,
+     * so a rollback never leaves a row pointing at a deleted file.
+     */
+    public function deleteAfterCommit(?string $path): void
+    {
+        if ($path !== null && $path !== '') {
+            DB::afterCommit(fn () => $this->delete($path));
+        }
+    }
+
+    /**
+     * A short-lived signed URL. Never falls back to a permanent URL: if the
+     * disk cannot sign, that is a configuration error and must surface.
+     */
     public function temporaryUrl(?string $path): ?string
     {
         if ($path === null || $path === '') {
@@ -36,18 +64,20 @@ final class DocumentStorage
         }
 
         try {
-            return Storage::disk(self::DISK)->temporaryUrl($path, now()->addMinutes(15));
-        } catch (Throwable) {
-            return Storage::disk(self::DISK)->url($path);
+            return Storage::disk(self::DISK)->temporaryUrl($path, now()->addMinutes(self::URL_TTL_MINUTES));
+        } catch (Throwable $exception) {
+            throw new RuntimeException('Could not create a signed URL for a private document.', previous: $exception);
         }
     }
 
-    private function store(UploadedFile $file, string $directory, ?string $replacing): string
+    private function store(UploadedFile $file, string $directory): string
     {
-        if ($replacing) {
-            Storage::disk(self::DISK)->delete($replacing);
+        $path = $file->store($directory, self::DISK);
+
+        if (! is_string($path) || $path === '') {
+            throw new RuntimeException('The document could not be uploaded.');
         }
 
-        return $file->store($directory, self::DISK);
+        return $path;
     }
 }
