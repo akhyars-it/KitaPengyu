@@ -67,7 +67,7 @@ class PaymentController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, ExpenseService $expenses): RedirectResponse
     {
         $validated = $request->validate([
             'expense_participant_ids' => ['required', 'array', 'min:1'],
@@ -97,7 +97,13 @@ class PaymentController extends Controller
 
         $receiptPath = $request->file('receipt')->store('payment-receipts', 's3');
 
-        DB::transaction(function () use ($request, $house, $shares, $receiptPath, $validated): void {
+        DB::transaction(function () use ($request, $house, $shares, $receiptPath, $validated, $expenses): void {
+            foreach ($shares as $share) {
+                // An unpaid share cannot belong to a live payment. Clear any
+                // allocation left over from a rejection made before this fix.
+                $expenses->releaseAllocation($share);
+            }
+
             $payment = Payment::query()->create([
                 'user_id' => $request->user()->id,
                 'house_id' => $house?->id,

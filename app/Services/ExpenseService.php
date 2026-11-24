@@ -7,6 +7,8 @@ use App\Enums\SplitMethod;
 use App\Models\Expense;
 use App\Models\ExpenseParticipant;
 use App\Models\House;
+use App\Models\Payment;
+use App\Models\PaymentAllocation;
 use App\Models\User;
 use App\Support\DocumentStorage;
 use App\Support\Money;
@@ -135,7 +137,7 @@ class ExpenseService
         if ($paymentProof !== null) {
             $payload['payment_proof_path'] = $this->documents->storeProof(
                 $paymentProof,
-                $participant->payment_proof_path,
+                $this->exclusivelyOwnedProof($participant),
             );
         }
 
@@ -167,13 +169,59 @@ class ExpenseService
             ]);
         }
 
-        $participant->update([
-            'payment_status' => PaymentStatus::Unpaid,
-            'paid_at' => null,
-            'verified_by' => null,
-            'verified_at' => null,
+        DB::transaction(function () use ($participant, $admin): void {
+            $this->releaseAllocation($participant);
+
+            // Only unlink the proof: a batch receipt is shared with other
+            // shares and the payment row, so the file itself must stay.
+            $participant->update([
+                'payment_status' => PaymentStatus::Unpaid,
+                'paid_at' => null,
+                'verified_by' => null,
+                'verified_at' => null,
+                'payment_proof_path' => null,
+            ]);
+            $this->audit->paymentRejected($participant, $admin);
+        });
+    }
+
+    /**
+     * Detach a share from the batch payment it was submitted with.
+     *
+     * The parent payment's total is recalculated from what is left, and a
+     * payment that no longer covers any share is removed. Receipt files are
+     * never deleted here.
+     */
+    public function releaseAllocation(ExpenseParticipant $participant): void
+    {
+        $allocation = PaymentAllocation::query()
+            ->where('expense_participant_id', $participant->id)
+            ->first();
+
+        if ($allocation === null) {
+            return;
+        }
+
+        $payment = Payment::query()->whereKey($allocation->payment_id)->lockForUpdate()->first();
+        $allocation->delete();
+
+        if ($payment === null) {
+            return;
+        }
+
+        $remaining = $payment->paymentAllocations()->get();
+
+        if ($remaining->isEmpty()) {
+            $payment->delete();
+
+            return;
+        }
+
+        $payment->update([
+            'amount' => Money::fromSen((int) $remaining->sum(
+                fn (PaymentAllocation $item) => Money::toSen((string) $item->allocated_amount),
+            )),
         ]);
-        $this->audit->paymentRejected($participant, $admin);
     }
 
     public function markInactivePaid(ExpenseParticipant $participant, User $admin, House $house): void
@@ -198,6 +246,27 @@ class ExpenseService
             'verified_by' => $admin->id,
             'verified_at' => now(),
         ]);
+    }
+
+    /**
+     * The share's current proof path, but only when nothing else points at
+     * the same file, so replacing it can never delete a shared receipt.
+     */
+    private function exclusivelyOwnedProof(ExpenseParticipant $participant): ?string
+    {
+        $path = $participant->payment_proof_path;
+
+        if ($path === null || $path === '') {
+            return null;
+        }
+
+        $shared = ExpenseParticipant::query()
+            ->where('payment_proof_path', $path)
+            ->whereKeyNot($participant->id)
+            ->exists()
+            || Payment::query()->where('receipt_path', $path)->exists();
+
+        return $shared ? null : $path;
     }
 
     /**

@@ -14,6 +14,7 @@ use App\Notifications\PaymentPendingNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Tests\Concerns\CreatesHouses;
 use Tests\TestCase;
 
@@ -184,6 +185,131 @@ class BatchPaymentTest extends TestCase
 
         $this->assertSame(0, Payment::query()->count());
         $this->assertSame(PaymentStatus::Unpaid, $share->fresh()->payment_status);
+    }
+
+    public function test_a_rejected_share_can_be_batch_paid_again(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+        $share = $this->createShare($house, $admin, $ali, 2550);
+
+        $this->payBatch($ali, [$share->id]);
+        $firstPayment = Payment::query()->sole();
+
+        $this->actingAs($admin)->post(route('payments.reject', $share))->assertSessionHasNoErrors();
+
+        $share->refresh();
+        $this->assertSame(PaymentStatus::Unpaid, $share->payment_status);
+        $this->assertNull($share->payment_proof_path);
+        $this->assertDatabaseMissing('payment_allocations', ['expense_participant_id' => $share->id]);
+        $this->assertModelMissing($firstPayment);
+        Storage::disk('s3')->assertExists($firstPayment->receipt_path);
+
+        $this->payBatch($ali, [$share->id])->assertSessionHasNoErrors();
+
+        $this->assertSame(PaymentStatus::PendingVerification, $share->fresh()->payment_status);
+        $this->assertSame(1, PaymentAllocation::query()->where('expense_participant_id', $share->id)->count());
+        $this->assertSame('25.50', Payment::query()->sole()->amount);
+    }
+
+    public function test_rejecting_one_share_of_a_batch_keeps_the_rest_and_recalculates_the_total(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+        $rent = $this->createShare($house, $admin, $ali, 50000);
+        $wifi = $this->createShare($house, $admin, $ali, 3333);
+
+        $this->payBatch($ali, [$rent->id, $wifi->id]);
+        $payment = Payment::query()->sole();
+        $this->assertSame('533.33', $payment->amount);
+
+        $this->actingAs($admin)->post(route('payments.reject', $wifi))->assertSessionHasNoErrors();
+
+        $payment->refresh();
+        $this->assertSame('500.00', $payment->amount);
+        $this->assertSame([$rent->id], $payment->paymentAllocations()->pluck('expense_participant_id')->all());
+        $this->assertSame($payment->receipt_path, $rent->fresh()->payment_proof_path);
+        Storage::disk('s3')->assertExists($payment->receipt_path);
+    }
+
+    public function test_paying_a_single_share_after_rejection_does_not_delete_the_shared_batch_receipt(): void
+    {
+        // In production the s3 and supabase disks share one bucket.
+        Storage::set('supabase', Storage::disk('s3'));
+
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+        $rent = $this->createShare($house, $admin, $ali, 50000);
+        $wifi = $this->createShare($house, $admin, $ali, 3333);
+
+        $this->payBatch($ali, [$rent->id, $wifi->id]);
+        $receipt = Payment::query()->sole()->receipt_path;
+
+        $this->actingAs($admin)->post(route('payments.confirm', $rent))->assertSessionHasNoErrors();
+        $this->actingAs($admin)->post(route('payments.reject', $wifi))->assertSessionHasNoErrors();
+
+        $this->actingAs($ali)
+            ->post(route('payments.mark-paid', $wifi), [
+                'payment_proof' => UploadedFile::fake()->image('new-proof.jpg'),
+            ])
+            ->assertSessionHasNoErrors();
+
+        Storage::disk('s3')->assertExists($receipt);
+        $this->assertSame($receipt, $rent->fresh()->payment_proof_path);
+        $this->assertNotSame($receipt, $wifi->fresh()->payment_proof_path);
+        Storage::disk('s3')->assertExists($wifi->fresh()->payment_proof_path);
+    }
+
+    public function test_mark_paid_never_deletes_a_proof_still_referenced_elsewhere(): void
+    {
+        Storage::set('supabase', Storage::disk('s3'));
+
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+        $rent = $this->createShare($house, $admin, $ali, 50000, PaymentStatus::Paid);
+        $wifi = $this->createShare($house, $admin, $ali, 3333);
+
+        // Legacy row rejected before the fix: still points at the batch receipt.
+        Storage::disk('s3')->put('payment-receipts/batch.jpg', 'receipt');
+        $rent->update(['payment_proof_path' => 'payment-receipts/batch.jpg']);
+        $wifi->update(['payment_proof_path' => 'payment-receipts/batch.jpg']);
+
+        $this->actingAs($ali)
+            ->post(route('payments.mark-paid', $wifi), ['payment_proof' => UploadedFile::fake()->image('p.jpg')])
+            ->assertSessionHasNoErrors();
+
+        Storage::disk('s3')->assertExists('payment-receipts/batch.jpg');
+    }
+
+    public function test_batch_payment_recovers_from_a_stale_allocation_left_by_an_old_rejection(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+        $share = $this->createShare($house, $admin, $ali, 1000);
+
+        // Data shape left behind by reject() before the fix.
+        $stale = Payment::query()->create([
+            'user_id' => $ali->id, 'house_id' => $house->id, 'amount' => '10.00',
+            'receipt_path' => 'payment-receipts/old.jpg', 'paid_at' => now(),
+        ]);
+        $stale->paymentAllocations()->create(['expense_participant_id' => $share->id, 'allocated_amount' => '10.00']);
+
+        $this->payBatch($ali, [$share->id])->assertSessionHasNoErrors();
+
+        $this->assertModelMissing($stale);
+        $this->assertSame(PaymentStatus::PendingVerification, $share->fresh()->payment_status);
+        $this->assertSame(1, PaymentAllocation::query()->count());
+    }
+
+    /**
+     * @param  list<int>  $shareIds
+     */
+    private function payBatch(User $user, array $shareIds): TestResponse
+    {
+        return $this->actingAs($user)->post(route('payments.store'), [
+            'expense_participant_ids' => $shareIds,
+            'receipt' => UploadedFile::fake()->image('receipt.jpg'),
+        ]);
     }
 
     private function createShare(
