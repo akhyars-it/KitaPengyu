@@ -14,6 +14,7 @@ const isEditing = ref(false);
 const props = defineProps<{
     mustVerifyEmail?: boolean;
     status?: string;
+    pendingEmail?: string | null;
     profilePictureUrl?: string | null;
     tenant?: {
         name: string;
@@ -162,6 +163,7 @@ const displayDate = (value: string | null | undefined): string => {
                         v-else
                         :must-verify-email="mustVerifyEmail"
                         :status="status"
+                        :pending-email="pendingEmail"
                         :profile-picture-url="profilePictureUrl"
                         class="max-w-xl"
                         @saved="isEditing = false"

@@ -6,8 +6,9 @@ import TextInput from '@/Components/TextInput.vue';
 import { Link, useForm, usePage } from '@inertiajs/vue3';
 
 defineProps<{
-    mustVerifyEmail?: Boolean;
-    status?: String;
+    mustVerifyEmail?: boolean;
+    status?: string;
+    pendingEmail?: string | null;
     profilePictureUrl?: string | null;
 }>();
 
@@ -98,6 +99,21 @@ const form = useForm({
                 />
 
                 <InputError class="mt-2" :message="form.errors.email" />
+
+                <p
+                    v-if="pendingEmail"
+                    class="mt-2 text-sm text-amber-700"
+                >
+                    We sent a confirmation link to
+                    <span class="font-semibold">{{ pendingEmail }}</span>.
+                    Your email stays as {{ user?.email }} until you open it.
+                </p>
+                <p
+                    v-if="status === 'email-changed'"
+                    class="mt-2 text-sm font-medium text-green-600"
+                >
+                    Your new email address is confirmed.
+                </p>
             </div>
 
             <div v-if="mustVerifyEmail && user?.email_verified_at === null">

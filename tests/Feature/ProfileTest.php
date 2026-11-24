@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\HouseMember;
 use App\Models\User;
+use App\Notifications\VerifyNewEmailNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\Concerns\CreatesHouses;
 use Tests\TestCase;
 
@@ -59,18 +61,72 @@ class ProfileTest extends TestCase
             ->actingAs($user)
             ->patch('/profile', [
                 'name' => 'Test User',
-                'email' => 'test@example.com',
+                'email' => $user->email,
             ]);
 
         $response
             ->assertSessionHasNoErrors()
             ->assertRedirect('/profile');
 
-        $user->refresh();
+        $this->assertSame('Test User', $user->refresh()->name);
+    }
 
-        $this->assertSame('Test User', $user->name);
-        $this->assertSame('test@example.com', $user->email);
-        $this->assertNull($user->email_verified_at);
+    public function test_changing_email_waits_for_the_new_address_to_be_confirmed(): void
+    {
+        Notification::fake();
+        $user = User::factory()->create(['email' => 'old@example.com']);
+
+        $this->actingAs($user)
+            ->patch('/profile', ['name' => $user->name, 'email' => 'new@example.com'])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect('/profile');
+
+        $user->refresh();
+        $this->assertSame('old@example.com', $user->email);
+        $this->assertSame('new@example.com', $user->pending_email);
+        $this->assertNotNull($user->email_verified_at);
+
+        Notification::assertSentTo(
+            $user,
+            VerifyNewEmailNotification::class,
+            fn (VerifyNewEmailNotification $notification) => $notification->pendingEmail === 'new@example.com',
+        );
+    }
+
+    public function test_confirming_the_new_email_swaps_it_in(): void
+    {
+        $user = User::factory()->create(['email' => 'old@example.com', 'pending_email' => 'new@example.com']);
+        $url = (new VerifyNewEmailNotification('new@example.com'))->verificationUrl($user);
+
+        $this->actingAs($user)->get($url)->assertRedirect(route('profile.edit'));
+
+        $user->refresh();
+        $this->assertSame('new@example.com', $user->email);
+        $this->assertNull($user->pending_email);
+        $this->assertNotNull($user->email_verified_at);
+    }
+
+    public function test_new_email_confirmation_rejects_a_stale_or_forged_link(): void
+    {
+        $user = User::factory()->create(['email' => 'old@example.com', 'pending_email' => 'newer@example.com']);
+        $staleUrl = (new VerifyNewEmailNotification('new@example.com'))->verificationUrl($user);
+
+        $this->actingAs($user)->get($staleUrl)->assertForbidden();
+        $this->actingAs($user)->get(route('profile.email.verify', ['id' => $user->id, 'hash' => sha1('newer@example.com')]))
+            ->assertForbidden();
+
+        $this->assertSame('old@example.com', $user->fresh()->email);
+    }
+
+    public function test_new_email_confirmation_fails_if_the_address_was_taken_meanwhile(): void
+    {
+        $user = User::factory()->create(['email' => 'old@example.com', 'pending_email' => 'new@example.com']);
+        User::factory()->create(['email' => 'new@example.com']);
+        $url = (new VerifyNewEmailNotification('new@example.com'))->verificationUrl($user);
+
+        $this->actingAs($user)->get($url)->assertSessionHasErrors('email');
+
+        $this->assertSame('old@example.com', $user->fresh()->email);
     }
 
     public function test_email_verification_status_is_unchanged_when_the_email_address_is_unchanged(): void

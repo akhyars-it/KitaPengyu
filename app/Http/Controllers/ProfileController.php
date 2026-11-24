@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Notifications\VerifyNewEmailNotification;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,6 +27,7 @@ class ProfileController extends Controller
         return Inertia::render('Profile/Edit', [
             'mustVerifyEmail' => $user instanceof MustVerifyEmail,
             'status' => session('status'),
+            'pendingEmail' => $user->pending_email,
             'profilePictureUrl' => $user->profile_picture
                 ? asset('storage/'.$user->profile_picture)
                 : null,
@@ -48,10 +50,18 @@ class ProfileController extends Controller
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
         $user = $request->user();
-        $user->fill($request->safe()->only(['name', 'email']));
+        $user->fill($request->safe()->only(['name']));
 
-        if ($user->isDirty('email')) {
-            $user->email_verified_at = null;
+        $newEmail = $request->validated('email');
+        $emailChangeRequested = false;
+
+        if ($newEmail === $user->email) {
+            // Re-submitting the current address cancels any pending change.
+            $user->pending_email = null;
+        } elseif ($newEmail !== $user->pending_email || $request->boolean('resend_email_change')) {
+            // The new address only takes effect once its owner confirms it.
+            $user->pending_email = $newEmail;
+            $emailChangeRequested = true;
         }
 
         if ($request->hasFile('profile_picture')) {
@@ -63,6 +73,12 @@ class ProfileController extends Controller
         }
 
         $user->save();
+
+        if ($emailChangeRequested) {
+            $user->notify(new VerifyNewEmailNotification($newEmail));
+
+            return Redirect::route('profile.edit')->with('status', 'email-change-link-sent');
+        }
 
         return Redirect::route('profile.edit');
     }

@@ -354,12 +354,16 @@ class ExpensePaymentTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_unverified_users_can_use_the_app(): void
+    public function test_unverified_users_must_verify_before_using_the_app(): void
     {
         $user = User::factory()->unverified()->create();
 
-        $this->actingAs($user)
-            ->get(route('onboarding'))
-            ->assertOk();
+        foreach (['onboarding', 'dashboard', 'notifications.index'] as $route) {
+            $this->actingAs($user)
+                ->get(route($route))
+                ->assertRedirect(route('verification.notice'));
+        }
+
+        $this->actingAs($user)->get(route('profile.edit'))->assertOk();
     }
 }
