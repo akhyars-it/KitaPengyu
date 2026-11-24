@@ -45,7 +45,7 @@ Major frontend packages: `vue`, `@inertiajs/vue3`, `vite`, `typescript`, `vue-ts
 
 Rumah is a modular monolith. Laravel's HTTP kernel, Eloquent, and a small service layer sit behind Inertia page responses. Vue pages in `resources/js/Pages` are the views. Authorization is split between route middleware (`house.active`, `house.none`, `house.admin`) and policies (`HousePolicy`, `ExpensePolicy`).
 
-There is no service mesh, no message bus beyond Laravel's database queue tables, and no separate API process. Notifications are written to the `notifications` table in the same request. Recurring bills are created by an hourly scheduled Artisan command, which needs the scheduler process running (section 4.3).
+There is no service mesh, no message bus beyond Laravel's database queue tables, and no separate API process. Notifications are written to the `notifications` table in the same request. Recurring bills are created by an hourly Artisan command, `expenses:generate-recurring`. In production a Railway cron service runs it (section 4.3).
 
 ```
 Browser (Vue + Inertia)
@@ -113,7 +113,7 @@ Database notifications  -->  shared prop unread_notifications
 | `app/Http/Middleware/EnsureActiveHouse` | Alias `house.active`. Redirects to onboarding when there is no active, unarchived membership. Sets request attributes `membership` and `house`. |
 | `app/Http/Middleware/EnsureNoActiveHouse` | Alias `house.none`. Redirects to the dashboard when the user already has an active house. |
 | `app/Http/Middleware/EnsureHouseAdmin` | Alias `house.admin`. Aborts 403 unless the active membership is an admin. |
-| `app/Console/Commands/GenerateRecurringExpenses` | `expenses:generate-recurring`. Scheduled hourly in `routes/console.php`. |
+| `app/Console/Commands/GenerateRecurringExpenses` | `expenses:generate-recurring`. Run hourly by the Railway `scheduler` cron service; also registered in `routes/console.php` for `schedule:work`. |
 | `resources/js/Pages` | Inertia pages: Welcome, Auth, Onboarding, Dashboard, Expenses, Payments, Housemates, Deposits, House/Settings, Profile. |
 | `resources/js/Layouts` | `AuthenticatedLayout`, `GuestLayout`. |
 
@@ -535,7 +535,7 @@ An expense locks when any participant leaves `unpaid`. `ExpensePolicy::update` a
 
 #### Recurring expenses
 
-`routes/console.php` schedules `expenses:generate-recurring` hourly in `Asia/Kuala_Lumpur`, with `withoutOverlapping()` and `onOneServer()`.
+In production the Railway `scheduler` cron service runs `php artisan expenses:generate-recurring` every hour at minute 5. `routes/console.php` also schedules it hourly in `Asia/Kuala_Lumpur` with `withoutOverlapping()` and `onOneServer()`, which applies wherever `schedule:work` or `schedule:run` is used instead (local development, or a paid Railway plan). Running it directly is safe: it is idempotent within a month and the unique index below blocks duplicates.
 
 A series is a root bill (`recurring_source_id` null) plus every bill generated from it (`recurring_source_id` = root id). A unique index on `(recurring_source_id, year_month)` rules out duplicate months. For each series, `RecurringExpenseGenerator` takes the latest bill before the current month as the template; if that bill has `is_recurring` off, the series stops.
 
@@ -685,7 +685,7 @@ There is exactly one admin transition path: `HouseMembershipService::transferAdm
 
 - One application process serves HTTP. Horizontal scaling requires a shared database, a shared session store (already the database), and a shared S3-compatible bucket. SQLite, the default, is single-node.
 - Cache and queue tables are migrated. Payment notifications are synchronous database inserts, so a queue worker is not required for the payment flow.
-- Recurring billing depends on the scheduler process (`php artisan schedule:work`). Without it, recurring expenses are not created.
+- Recurring billing depends on the `scheduler` cron service. Without it, recurring expenses are not created.
 - Soft-deleted expenses remain in the database. Left members remain. Audit logs are append-only from the application code.
 - There is no Dockerfile, Compose file, or platform manifest in the repository. Deployment is a standard Laravel + Vite build.
 - Logging defaults to the `stack` / `single` channel at `debug` in `.env.example`.
@@ -779,9 +779,13 @@ Production runs on Railway with **PostgreSQL** (required) and an S3-compatible p
 
 1. **Services.** Create three Railway services from this repository plus a PostgreSQL database:
    - **web:** serves HTTP. Build: `composer install --no-dev --optimize-autoloader && npm ci && npm run build`. Pre-deploy/release command: `php artisan migrate --force`.
-   - **scheduler:** same image and variables, start command **`php artisan schedule:work`**. This keeps recurring bills running. Run exactly one instance. (Alternative: a Railway cron service running `php artisan schedule:run` every minute, `* * * * *`. Do not run both.)
-   - **PostgreSQL:** set `DB_CONNECTION=pgsql` and `DB_URL=${{Postgres.DATABASE_URL}}` on both app services.
-2. **Variables** (both app services): `APP_ENV=production`, `APP_DEBUG=false`, `APP_KEY` (from `php artisan key:generate --show`), `APP_URL=https://<host>`, `APP_TIMEZONE=Asia/Kuala_Lumpur`, `SESSION_SECURE_COOKIE=true`, `FILESYSTEM_DISK=documents`, `AVATAR_DISK=documents`, all `AWS_*` bucket variables, a real `MAIL_*` mailer, and `GOOGLE_*` with `GOOGLE_REDIRECT_URI=https://<host>/auth/google/callback`.
+   - **scheduler:** a **cron service** from the same repository and variables. Cron schedule **`5 * * * *`** (minute 5 of every hour, UTC), start command **`php artisan expenses:generate-recurring`**. Railway starts the container, the command runs and exits, and the container stops (restart policy NEVER).
+     - *Why not `schedule:work`:* Railway's Free plan requires `sleepApplication` (Serverless) on every service without a cron schedule, and a sleeping service never runs an always-on scheduler.
+     - *Why not `schedule:run`:* a cron container can start a minute or two late, and `schedule:run` only runs tasks due in the current minute, so it could silently skip the hourly task. Calling the command directly avoids that; missed runs are caught up within the month.
+     - *On a paid plan* you can instead run `php artisan schedule:work` as an always-on service with Serverless off. Run one or the other, never both.
+     - A new scheduled task added to `routes/console.php` does not run in production on this setup until it gets its own cron service (or you switch to `schedule:work`).
+   - **PostgreSQL:** set `DB_CONNECTION=pgsql` and `DB_URL=${{Postgres.DATABASE_URL}}` on both services.
+2. **Variables** (both services): `APP_ENV=production`, `APP_DEBUG=false`, `APP_KEY` (from `php artisan key:generate --show`), `APP_URL=https://<host>`, `APP_TIMEZONE=Asia/Kuala_Lumpur`, `SESSION_SECURE_COOKIE=true`, `LOG_STACK=stderr` (otherwise Laravel logs to a file inside the container, which Railway's logs never show and each deploy wipes), `FILESYSTEM_DISK=documents`, `AVATAR_DISK=documents`, all `AWS_*` bucket variables, a real `MAIL_*` mailer, and `GOOGLE_*` with `GOOGLE_REDIRECT_URI=https://<host>/auth/google/callback`.
 3. **Mail must work before launch.** Every app route requires a verified email, so unverified users are stuck until verification mail arrives. Email changes and password resets also need it.
 4. **Storage.** Railway's filesystem is wiped on every deploy, so nothing persistent may live on local disk. Receipts, proofs and profile pictures all go to the bucket; `storage:link` is not needed. Keep the bucket private.
 5. **HTTPS and proxy.** Railway terminates TLS. `bootstrap/app.php` trusts the forwarded headers and `AppServiceProvider` forces https URLs in production.
@@ -795,7 +799,15 @@ php artisan view:cache
 
 7. A queue worker is optional: notifications are written in the request. If you queue mail later, add a worker service running `php artisan queue:work`.
 
-The only scheduled command is `expenses:generate-recurring`, hourly, in `Asia/Kuala_Lumpur`.
+The only scheduled command is `expenses:generate-recurring`, hourly. Check its runs and trigger one off-schedule with:
+
+```sh
+railway cron list --service scheduler
+railway cron run --service scheduler --yes
+railway logs -s scheduler
+```
+
+A healthy run logs `Generated N recurring expense(s).` and exits in a few seconds.
 
 ### 4.4 Maintenance
 
@@ -866,7 +878,7 @@ php artisan queue:retry all
 
 #### Recurring bills
 
-Missed runs inside the current month are caught up automatically on the next run. To backfill an earlier month, run the command as of a date in that month:
+Missed runs inside the current month are caught up automatically on the next hourly cron run. To backfill an earlier month, run the command as of a date in that month (locally with production variables via `railway run`, or with `railway cron run` for the current date):
 
 ```sh
 php artisan expenses:generate-recurring --date=YYYY-MM-DD
