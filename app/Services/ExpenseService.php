@@ -299,6 +299,10 @@ class ExpenseService
                     continue;
                 }
 
+                if (! in_array((int) $userId, $responsibleUserIds, true)) {
+                    throw new InvalidArgumentException('Custom amounts can only be assigned to the selected housemates.');
+                }
+
                 $customSen[(int) $userId] = Money::toSen((string) $amount);
             }
 

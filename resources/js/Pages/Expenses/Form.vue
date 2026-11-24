@@ -398,8 +398,9 @@ const submit = () => {
                                     @update:model-value="form.custom_amounts[member.id] = $event"
                                 />
                             </div>
+                            <InputError class="mt-1" :message="pageErrors[`custom_amounts.${member.id}`]" />
                         </div>
-                        <InputError :message="pageErrors.participants" />
+                        <InputError :message="pageErrors.custom_amounts || pageErrors.participants" />
                     </div>
 
                     <div v-if="form.split_method === 'percentage'" class="space-y-3">

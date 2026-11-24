@@ -193,6 +193,92 @@ class ExpensePaymentTest extends TestCase
             ->assertSessionHasErrors('percentages');
     }
 
+    public function test_custom_split_cannot_bill_a_user_outside_the_house(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+        $outsider = User::factory()->create();
+
+        $this->actingAs($admin)
+            ->post(route('expenses.store'), $this->customSplitPayload([$ali->id], [
+                $ali->id => '10.00',
+                $outsider->id => '90.00',
+            ]))
+            ->assertSessionHasErrors('custom_amounts');
+
+        $this->assertSame(0, Expense::query()->count());
+        $this->assertSame(0, ExpenseParticipant::query()->where('user_id', $outsider->id)->count());
+    }
+
+    public function test_custom_split_cannot_bill_a_housemate_who_is_not_selected(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+        $bala = $this->addHousemate($house);
+
+        $this->actingAs($admin)
+            ->post(route('expenses.store'), $this->customSplitPayload([$ali->id], [
+                $ali->id => '60.00',
+                $bala->id => '40.00',
+            ]))
+            ->assertSessionHasErrors('custom_amounts');
+
+        $this->assertSame(0, Expense::query()->count());
+    }
+
+    public function test_custom_split_cannot_bill_an_outsider_on_update(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+        $outsider = User::factory()->create();
+        $expense = Expense::factory()->create(['house_id' => $house->id, 'created_by' => $admin->id, 'amount_sen' => 10000]);
+        ExpenseParticipant::factory()->create(['expense_id' => $expense->id, 'user_id' => $ali->id, 'amount_sen' => 10000]);
+
+        $this->actingAs($admin)
+            ->put(route('expenses.update', $expense), $this->customSplitPayload([$ali->id], [
+                $ali->id => '10.00',
+                $outsider->id => '90.00',
+            ]))
+            ->assertSessionHasErrors('custom_amounts');
+
+        $this->assertSame(0, ExpenseParticipant::query()->where('user_id', $outsider->id)->count());
+    }
+
+    public function test_custom_split_amounts_must_be_valid_ringgit(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+
+        foreach (['-10.00', '10.123', 'abc', '1e3'] as $bad) {
+            $this->actingAs($admin)
+                ->post(route('expenses.store'), $this->customSplitPayload([$admin->id, $ali->id], [
+                    $admin->id => '90.00',
+                    $ali->id => $bad,
+                ]))
+                ->assertSessionHasErrors("custom_amounts.{$ali->id}");
+        }
+
+        $this->assertSame(0, Expense::query()->count());
+    }
+
+    /**
+     * @param  list<int>  $responsible
+     * @param  array<int, string>  $amounts
+     * @return array<string, mixed>
+     */
+    private function customSplitPayload(array $responsible, array $amounts): array
+    {
+        return [
+            'name' => 'Repairs',
+            'category' => 'Repairs',
+            'amount' => '100.00',
+            'year_month' => '2026-09',
+            'split_method' => 'custom',
+            'responsible_user_ids' => $responsible,
+            'custom_amounts' => $amounts,
+        ];
+    }
+
     public function test_custom_split_is_rejected_when_amounts_do_not_match(): void
     {
         [$admin, $house] = $this->createHouseWithAdmin();

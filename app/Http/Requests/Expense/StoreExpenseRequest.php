@@ -36,7 +36,7 @@ class StoreExpenseRequest extends FormRequest
             'responsible_user_ids' => ['required', 'array', 'min:1'],
             'responsible_user_ids.*' => ['integer'],
             'custom_amounts' => ['nullable', 'array'],
-            'custom_amounts.*' => ['nullable', 'string'],
+            'custom_amounts.*' => ['nullable', 'string', 'regex:/^\d+(\.\d{1,2})?$/'],
             'percentages' => ['required_if:split_method,percentage', 'nullable', 'array'],
             'percentages.*' => ['nullable', 'regex:/^\d+(\.\d{1,2})?$/'],
             'receipt' => DocumentStorage::RULES,
@@ -76,6 +76,12 @@ class StoreExpenseRequest extends FormRequest
     public function withValidator($validator): void
     {
         $validator->after(function ($validator): void {
+            if ($this->input('split_method') === SplitMethod::Custom->value) {
+                $this->validateCustomAmountKeys($validator);
+
+                return;
+            }
+
             if ($this->input('split_method') !== SplitMethod::Percentage->value) {
                 return;
             }
@@ -110,9 +116,40 @@ class StoreExpenseRequest extends FormRequest
     /**
      * @return array<string, string>
      */
+    /**
+     * Custom amounts may only be given to the housemates selected as
+     * responsible, so an admin cannot bill (or look up) anyone else.
+     */
+    private function validateCustomAmountKeys($validator): void
+    {
+        $customAmounts = $this->input('custom_amounts', []);
+
+        if (! is_array($customAmounts)) {
+            return;
+        }
+
+        $responsible = array_map('intval', (array) $this->input('responsible_user_ids', []));
+
+        foreach ($customAmounts as $userId => $amount) {
+            if ($amount === null || $amount === '') {
+                continue;
+            }
+
+            if (! ctype_digit((string) $userId) || ! in_array((int) $userId, $responsible, true)) {
+                $validator->errors()->add(
+                    'custom_amounts',
+                    'Custom amounts can only be assigned to the selected housemates.',
+                );
+
+                return;
+            }
+        }
+    }
+
     public function messages(): array
     {
         return [
+            'custom_amounts.*.regex' => 'Enter each amount in ringgit with up to two decimal places.',
             'amount.regex' => 'Enter a valid ringgit amount with up to two decimal places.',
             'percentages.*.regex' => 'Percentages must be numbers with up to two decimal places.',
             'percentages.required_if' => 'Enter a percentage for each responsible housemate.',
