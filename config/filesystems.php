@@ -56,20 +56,33 @@ return [
         ],
 
         // Receipts and payment proofs. Private: only served through
-        // DocumentStorage::temporaryUrl() signed links.
-        'documents' => [
-            'driver' => 's3',
-            'key' => env('AWS_ACCESS_KEY_ID'),
-            'secret' => env('AWS_SECRET_ACCESS_KEY'),
-            'region' => env('AWS_DEFAULT_REGION'),
-            'bucket' => env('AWS_BUCKET'),
-            'url' => env('AWS_URL'),
-            'endpoint' => env('AWS_ENDPOINT'),
-            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', true),
-            'visibility' => 'private',
-            'throw' => true,
-            'report' => false,
-        ],
+        // DocumentStorage::temporaryUrl() signed links. Production uses the
+        // S3-compatible bucket. Set DOCUMENTS_STORAGE=local in development so
+        // local uploads never touch the live bucket; Laravel then serves the
+        // files itself, and only through signed URLs.
+        'documents' => env('DOCUMENTS_STORAGE', 's3') === 'local'
+            ? [
+                'driver' => 'local',
+                'root' => storage_path('app/private/documents'),
+                'url' => rtrim(env('APP_URL', 'http://localhost'), '/').'/local-documents',
+                'serve' => true,
+                'visibility' => 'private',
+                'throw' => true,
+                'report' => false,
+            ]
+            : [
+                'driver' => 's3',
+                'key' => env('AWS_ACCESS_KEY_ID'),
+                'secret' => env('AWS_SECRET_ACCESS_KEY'),
+                'region' => env('AWS_DEFAULT_REGION'),
+                'bucket' => env('AWS_BUCKET'),
+                'url' => env('AWS_URL'),
+                'endpoint' => env('AWS_ENDPOINT'),
+                'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', true),
+                'visibility' => 'private',
+                'throw' => true,
+                'report' => false,
+            ],
     ],
 
     /*

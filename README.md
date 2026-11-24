@@ -720,6 +720,7 @@ Environment variables in `.env.example`:
 | `BROADCAST_CONNECTION` | `log` | No broadcast feature is implemented |
 | `FILESYSTEM_DISK` | `local` | Default disk. Document flows always use `documents`. |
 | `AVATAR_DISK` | `public` | Profile picture disk. Must be `documents` in production. |
+| `DOCUMENTS_STORAGE` | `local` | `local` keeps receipts and proofs in `storage/app/private/documents`, served through signed links, so local development never touches the bucket. Leave unset in production (S3-compatible bucket). |
 | `QUEUE_CONNECTION` | `database` | |
 | `CACHE_STORE` | `database` | |
 | `MAIL_MAILER` | `log` | Verification, email-change and password-reset mail is written to the log locally. Must be a real mailer in production. |
