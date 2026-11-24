@@ -4,6 +4,6 @@
 
 @layer base {
     body {
-        @apply bg-slate-50 font-sans antialiased text-slate-900;
+        @apply bg-[#FAF9F6] font-sans antialiased text-[#1C1917];
     }
 }

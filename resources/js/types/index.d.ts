@@ -11,6 +11,7 @@ export interface SharedHouse {
     name: string;
     role: 'admin' | 'housemate';
     is_admin: boolean;
+    house_code: string | null;
     payment_instructions: string | null;
     description: string | null;
 }

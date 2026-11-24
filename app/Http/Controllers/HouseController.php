@@ -93,6 +93,16 @@ class HouseController extends Controller
         return back()->with('status', 'The house code is now disabled.');
     }
 
+    public function enableCode(Request $request): RedirectResponse
+    {
+        $house = $request->attributes->get('house');
+        $this->authorize('update', $house);
+
+        $house->update(['house_code_enabled' => true]);
+
+        return back()->with('status', 'The house code is active again.');
+    }
+
     public function leave(Request $request, HouseMembershipService $memberships): RedirectResponse
     {
         /** @var House $house */

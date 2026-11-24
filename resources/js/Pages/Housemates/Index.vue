@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
-import DangerButton from '@/Components/DangerButton.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
+import { avatarTone, initials } from '@/lib/avatar';
 import { formatMyr } from '@/lib/money';
 import { useAction } from '@/lib/useAction';
 import { Head, useForm, usePage } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 type Member = {
     id: number;
@@ -53,6 +53,10 @@ const activeHousemates = props.members.filter(
     (member) => member.status === 'active' && member.role !== 'admin',
 );
 
+const activeMemberCount = computed(
+    () => props.members.filter((member) => member.status === 'active').length,
+);
+
 const action = useAction();
 
 const leaveHouse = () => {
@@ -88,160 +92,245 @@ const removeMember = (member: Member) => {
 
     action.run('delete', route('housemates.destroy', member.id));
 };
+
+const cancelEdit = (member: Member) => {
+    isEditing.value[member.id] = false;
+    memberForms[member.id].defaults({
+        room_type: member.room_type ?? '',
+        residence_start_date: member.residence_start_date ?? '',
+        contract_end_date: member.contract_end_date ?? '',
+        parking_lot_number: member.parking_lot_number ?? '',
+    });
+    memberForms[member.id].reset();
+};
 </script>
 
 <template>
     <Head title="Housemates" />
 
     <AuthenticatedLayout>
-        <template #header>
-            <h2 class="text-xl font-semibold tracking-tight text-slate-900">
-                Housemates
-            </h2>
-        </template>
+        <div class="mx-auto max-w-5xl px-4 pt-8 pb-14 sm:px-6">
+            <div class="flex flex-wrap items-end gap-3">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                        House roster
+                    </p>
+                    <h1 class="mt-1.5 font-display text-2xl font-extrabold tracking-tight text-[#1C1917] sm:text-3xl">
+                        Housemates
+                    </h1>
+                </div>
+                <span
+                    class="mb-1 inline-flex items-center rounded-full bg-stone-100 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-stone-600"
+                >
+                    {{ activeMemberCount }}
+                    {{ activeMemberCount === 1 ? 'member' : 'members' }}
+                </span>
+            </div>
 
-        <div class="py-6 sm:py-8">
-            <div class="mx-auto max-w-4xl space-y-6 px-4 sm:px-6 lg:px-8">
-                <section class="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
-                    <ul class="divide-y divide-slate-100">
-                        <li
-                            v-for="member in members"
-                            :key="member.id"
-                            class="px-5 py-4 sm:px-6"
-                        >
-                            <div class="flex items-start justify-between gap-3">
-                                <div class="flex items-start gap-3">
+            <section
+                class="mt-6 divide-y divide-stone-100 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-[0_1px_3px_rgba(28,25,23,0.04)]"
+            >
+                <article
+                    v-for="member in members"
+                    :key="member.id"
+                    class="p-6"
+                >
+                    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                        <div class="flex min-w-0 items-start gap-3">
+                            <span
+                                class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold"
+                                :class="avatarTone(member.name)"
+                            >
+                                {{ initials(member.name) }}
+                            </span>
+                            <div class="min-w-0">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h2 class="font-display text-base font-bold tracking-tight text-[#1C1917]">
+                                        {{ member.name }}
+                                    </h2>
                                     <span
-                                        class="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-sm font-bold text-slate-700"
+                                        class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold"
+                                        :class="
+                                            member.role === 'admin'
+                                                ? 'bg-emerald-50 text-[#14532D]'
+                                                : 'bg-stone-100 text-stone-600'
+                                        "
                                     >
-                                        {{ member.name.charAt(0) }}
+                                        {{ member.role === 'admin' ? 'Admin' : 'Housemate' }}
                                     </span>
-                                    <div>
-                                        <p class="font-semibold text-slate-900">
-                                            {{ member.name }}
-                                            <span
-                                                v-if="member.status === 'left'"
-                                                class="ms-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500"
-                                            >
-                                                Inactive
-                                            </span>
-                                        </p>
-                                        <p class="text-sm capitalize text-slate-500">
-                                            {{ member.role }}
-                                            · outstanding {{ formatMyr(member.outstanding_sen) }}
-                                        </p>
-                                    </div>
+                                    <span
+                                        v-if="member.status === 'left'"
+                                        class="inline-flex items-center rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-500"
+                                    >
+                                        Inactive
+                                    </span>
+                                    <span
+                                        v-if="member.outstanding_sen > 0"
+                                        class="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-amber-700 ring-1 ring-inset ring-amber-600/20"
+                                    >
+                                        Outstanding {{ formatMyr(member.outstanding_sen) }}
+                                    </span>
+                                    <span
+                                        v-else-if="member.status === 'active'"
+                                        class="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20"
+                                    >
+                                        Settled
+                                    </span>
                                 </div>
-                                <DangerButton
-                                    v-if="
-                                        house?.is_admin &&
-                                        member.status === 'active' &&
-                                        member.user_id !== currentUserId
-                                    "
-                                    :disabled="action.processing.value"
-                                    @click="removeMember(member)"
-                                >
-                                    Remove
-                                </DangerButton>
+                                <p class="mt-1 text-xs text-stone-500">{{ member.email }}</p>
                             </div>
-                            <div
-                                v-if="!house?.is_admin || !isEditing[member.id]"
-                                class="mt-4 grid grid-cols-2 gap-4 text-sm text-slate-600"
-                            >
-                                <p>Room type: {{ member.room_type || '—' }}</p>
-                                <p>
-                                    Residence start date:
-                                    {{ member.residence_start_date || '—' }}
-                                </p>
-                                <p>
-                                    Contract end date:
-                                    {{ member.contract_end_date || '—' }}
-                                </p>
-                                <p>
-                                    Parking lot number:
-                                    {{ member.parking_lot_number || '—' }}
-                                </p>
-                                <button
-                                    v-if="house?.is_admin"
-                                    type="button"
-                                    class="col-span-2 h-11 rounded-lg bg-slate-900 px-4 text-white hover:bg-slate-800"
-                                    @click="isEditing[member.id] = true"
-                                >
-                                    Edit tenant details
-                                </button>
-                            </div>
-                            <form
-                                v-else-if="house?.is_admin"
-                                class="mt-4 grid grid-cols-2 gap-4"
-                                @submit.prevent="
-                                    memberForms[member.id].patch(
-                                        route('housemates.update', member.id),
-                                        {
-                                            onSuccess: () => {
-                                                isEditing[member.id] = false;
-                                            },
-                                        },
-                                    )
-                                "
-                            >
-                                <label class="block text-sm font-medium text-slate-700">
-                                    Room type
-                                    <input
-                                        v-model="memberForms[member.id].room_type"
-                                        class="mt-1 block h-11 w-full rounded-lg border-slate-200"
-                                    />
-                                </label>
-                                <label class="block text-sm font-medium text-slate-700">
-                                    Residence start date
-                                    <input
-                                        v-model="memberForms[member.id].residence_start_date"
-                                        type="date"
-                                        class="mt-1 block h-11 w-full rounded-lg border-slate-200"
-                                    />
-                                </label>
-                                <label class="block text-sm font-medium text-slate-700">
-                                    Contract end date
-                                    <input
-                                        v-model="memberForms[member.id].contract_end_date"
-                                        type="date"
-                                        class="mt-1 block h-11 w-full rounded-lg border-slate-200"
-                                    />
-                                </label>
-                                <label class="block text-sm font-medium text-slate-700">
-                                    Parking lot number
-                                    <input
-                                        v-model="memberForms[member.id].parking_lot_number"
-                                        class="mt-1 block h-11 w-full rounded-lg border-slate-200"
-                                    />
-                                </label>
-                                <button
-                                    type="submit"
-                                    class="col-span-2 h-11 rounded-lg bg-slate-900 px-4 text-white hover:bg-slate-800"
-                                >
-                                    Save
-                                </button>
-                            </form>
-                        </li>
-                    </ul>
-                </section>
+                        </div>
 
+                        <div
+                            v-if="house?.is_admin && !isEditing[member.id]"
+                            class="flex flex-wrap items-center gap-2"
+                        >
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-50"
+                                @click="isEditing[member.id] = true"
+                            >
+                                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125" />
+                                </svg>
+                                Edit details
+                            </button>
+                            <button
+                                v-if="
+                                    member.status === 'active' &&
+                                    member.user_id !== currentUserId
+                                "
+                                type="button"
+                                class="inline-flex items-center rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
+                                :disabled="action.processing.value"
+                                @click="removeMember(member)"
+                            >
+                                Remove
+                            </button>
+                        </div>
+                    </div>
+
+                    <div
+                        v-if="!house?.is_admin || !isEditing[member.id]"
+                        class="mt-4 grid grid-cols-2 gap-4 rounded-xl border border-stone-100 bg-stone-50/70 px-4 py-3 sm:grid-cols-4"
+                    >
+                        <div>
+                            <p class="text-[11px] font-medium text-stone-400">Room type</p>
+                            <p class="mt-0.5 text-xs font-semibold text-[#1C1917]">
+                                {{ member.room_type || '—' }}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-[11px] font-medium text-stone-400">Residence start</p>
+                            <p class="mt-0.5 text-xs font-semibold tabular-nums text-[#1C1917]">
+                                {{ member.residence_start_date || '—' }}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-[11px] font-medium text-stone-400">Contract end</p>
+                            <p class="mt-0.5 text-xs font-semibold tabular-nums text-[#1C1917]">
+                                {{ member.contract_end_date || '—' }}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-[11px] font-medium text-stone-400">Parking lot</p>
+                            <p class="mt-0.5 text-xs font-semibold tabular-nums text-[#1C1917]">
+                                {{ member.parking_lot_number || '—' }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <form
+                        v-else-if="house?.is_admin"
+                        class="mt-4 border-t border-stone-100 pt-4"
+                        @submit.prevent="
+                            memberForms[member.id].patch(route('housemates.update', member.id), {
+                                onSuccess: () => {
+                                    isEditing[member.id] = false;
+                                },
+                            })
+                        "
+                    >
+                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div>
+                                <InputLabel
+                                    :for="`room_type-${member.id}`"
+                                    value="Room type"
+                                />
+                                <input
+                                    :id="`room_type-${member.id}`"
+                                    v-model="memberForms[member.id].room_type"
+                                    class="h-10 w-full rounded-xl border-stone-300 bg-white text-sm text-[#1C1917] shadow-sm focus:border-[#14532D] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15"
+                                />
+                            </div>
+                            <div>
+                                <InputLabel
+                                    :for="`residence_start-${member.id}`"
+                                    value="Residence start date"
+                                />
+                                <input
+                                    :id="`residence_start-${member.id}`"
+                                    v-model="memberForms[member.id].residence_start_date"
+                                    type="date"
+                                    class="h-10 w-full rounded-xl border-stone-300 bg-white text-sm tabular-nums text-[#1C1917] shadow-sm focus:border-[#14532D] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15"
+                                />
+                            </div>
+                            <div>
+                                <InputLabel
+                                    :for="`contract_end-${member.id}`"
+                                    value="Contract end date"
+                                />
+                                <input
+                                    :id="`contract_end-${member.id}`"
+                                    v-model="memberForms[member.id].contract_end_date"
+                                    type="date"
+                                    class="h-10 w-full rounded-xl border-stone-300 bg-white text-sm tabular-nums text-[#1C1917] shadow-sm focus:border-[#14532D] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15"
+                                />
+                            </div>
+                            <div>
+                                <InputLabel
+                                    :for="`parking-${member.id}`"
+                                    value="Parking lot number"
+                                />
+                                <input
+                                    :id="`parking-${member.id}`"
+                                    v-model="memberForms[member.id].parking_lot_number"
+                                    class="h-10 w-full rounded-xl border-stone-300 bg-white text-sm tabular-nums text-[#1C1917] shadow-sm focus:border-[#14532D] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15"
+                                />
+                            </div>
+                        </div>
+                        <div class="mt-4 flex items-center justify-end gap-2.5">
+                            <SecondaryButton type="button" @click="cancelEdit(member)">
+                                Cancel
+                            </SecondaryButton>
+                            <PrimaryButton :disabled="memberForms[member.id].processing">
+                                Save changes
+                            </PrimaryButton>
+                        </div>
+                    </form>
+                </article>
+            </section>
+
+            <div class="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2">
                 <section
                     v-if="house?.is_admin && activeHousemates.length"
-                    class="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm"
+                    class="rounded-2xl border border-stone-200 bg-white p-6 shadow-[0_1px_3px_rgba(28,25,23,0.04)]"
                 >
-                    <h3 class="font-semibold text-slate-900">Transfer admin role</h3>
-                    <p class="mt-1 text-sm text-slate-600">
-                        Required before you can leave if other housemates remain.
+                    <h2 class="font-display text-base font-bold tracking-tight text-[#1C1917]">
+                        Transfer admin role
+                    </h2>
+                    <p class="mt-1 text-sm text-[#57534E]">
+                        Required before you can leave while other housemates remain.
                     </p>
                     <form
                         class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
                         @submit.prevent="transferForm.post(route('house.transfer-admin'))"
                     >
-                        <div class="flex-1">
+                        <div class="min-w-0 flex-1">
                             <InputLabel value="New admin" />
                             <select
                                 v-model="transferForm.member_id"
-                                class="mt-1 block h-11 w-full rounded-2xl border-slate-200 shadow-sm focus:border-slate-900 focus:ring-slate-900"
+                                class="h-11 w-full rounded-xl border-stone-300 bg-white text-sm text-[#1C1917] shadow-sm focus:border-[#14532D] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15"
                                 required
                             >
                                 <option disabled value="">Select a housemate</option>
@@ -260,14 +349,26 @@ const removeMember = (member: Member) => {
                     </form>
                 </section>
 
-                <section class="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
-                    <h3 class="font-semibold text-slate-900">Leave house</h3>
-                    <p class="mt-1 text-sm text-slate-600">
-                        Historical payment records stay with the house.
-                    </p>
-                    <SecondaryButton class="mt-4" :disabled="action.processing.value" @click="leaveHouse">
+                <section
+                    class="flex flex-col justify-between rounded-2xl border border-rose-200/80 bg-rose-50/25 p-6"
+                    :class="{ 'md:col-span-2': !(house?.is_admin && activeHousemates.length) }"
+                >
+                    <div>
+                        <h2 class="font-display text-base font-bold tracking-tight text-rose-950">
+                            Leave house
+                        </h2>
+                        <p class="mt-1 text-sm text-rose-900/70">
+                            Your historical payment records will remain with this house.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        class="mt-4 self-start rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
+                        :disabled="action.processing.value"
+                        @click="leaveHouse"
+                    >
                         Leave house
-                    </SecondaryButton>
+                    </button>
                 </section>
             </div>
         </div>

@@ -51,6 +51,7 @@ class HandleInertiaRequests extends Middleware
                 'name' => $membership->house->name,
                 'role' => $membership->role->value,
                 'is_admin' => $membership->isAdmin(),
+                'house_code' => $membership->isAdmin() ? $membership->house->house_code : null,
                 'payment_instructions' => $membership->house->payment_instructions,
                 'description' => $membership->house->description,
             ] : null,

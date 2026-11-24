@@ -151,4 +151,38 @@ class HouseFlowTest extends TestCase
             ->get(route('house.settings'))
             ->assertForbidden();
     }
+
+    public function test_admin_can_disable_and_re_enable_the_house_code_without_regenerating(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $originalCode = $house->house_code;
+
+        $this->actingAs($admin)
+            ->post(route('house.code.disable'))
+            ->assertRedirect();
+
+        $this->assertFalse($house->fresh()->house_code_enabled);
+        $this->assertSame($originalCode, $house->fresh()->house_code);
+
+        $this->actingAs($admin)
+            ->post(route('house.code.enable'))
+            ->assertRedirect();
+
+        $house->refresh();
+        $this->assertTrue($house->house_code_enabled);
+        $this->assertSame($originalCode, $house->house_code);
+    }
+
+    public function test_housemate_cannot_enable_the_house_code(): void
+    {
+        [, $house] = $this->createHouseWithAdmin();
+        $housemate = $this->addHousemate($house);
+        $house->update(['house_code_enabled' => false]);
+
+        $this->actingAs($housemate)
+            ->post(route('house.code.enable'))
+            ->assertForbidden();
+
+        $this->assertFalse($house->fresh()->house_code_enabled);
+    }
 }

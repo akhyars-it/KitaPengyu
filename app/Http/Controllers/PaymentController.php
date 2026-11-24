@@ -46,6 +46,7 @@ class PaymentController extends Controller
             'id' => $participant->id,
             'date' => ($participant->paid_at ?? $participant->created_at)?->format('d/m/Y'),
             'expense' => $participant->expense->name,
+            'category' => $participant->expense->category,
             'month' => $participant->expense->year_month,
             'amount_sen' => $participant->amount_sen,
             'status' => $participant->payment_status->value,
@@ -58,6 +59,7 @@ class PaymentController extends Controller
             ->map(fn (ExpenseParticipant $participant) => [
                 'id' => $participant->id,
                 'expense' => $participant->expense->name,
+                'category' => $participant->expense->category,
                 'month' => $participant->expense->year_month,
                 'amount_sen' => $participant->amount_sen,
             ]);

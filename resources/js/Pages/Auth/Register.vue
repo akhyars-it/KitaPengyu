@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GoogleIcon from '@/Components/GoogleIcon.vue';
 import GuestLayout from '@/Layouts/GuestLayout.vue';
 import InputError from '@/Components/InputError.vue';
 import InputLabel from '@/Components/InputLabel.vue';
@@ -26,106 +27,103 @@ const submit = () => {
     <GuestLayout>
         <Head title="Register" />
 
-        <form @submit.prevent="submit">
-            <div>
-                <InputLabel for="name" value="Name" />
-
-                <TextInput
-                    id="name"
-                    type="text"
-                    class="mt-1 block w-full"
-                    v-model="form.name"
-                    required
-                    autofocus
-                    autocomplete="name"
-                />
-
-                <InputError class="mt-2" :message="form.errors.name" />
-            </div>
-
-            <div class="mt-4">
-                <InputLabel for="email" value="Email" />
-
-                <TextInput
-                    id="email"
-                    type="email"
-                    class="mt-1 block w-full"
-                    v-model="form.email"
-                    required
-                    autocomplete="username"
-                />
-
-                <InputError class="mt-2" :message="form.errors.email" />
-            </div>
-
-            <div class="mt-4">
-                <InputLabel for="password" value="Password" />
-
-                <TextInput
-                    id="password"
-                    type="password"
-                    class="mt-1 block w-full"
-                    v-model="form.password"
-                    required
-                    autocomplete="new-password"
-                />
-
-                <InputError class="mt-2" :message="form.errors.password" />
-            </div>
-
-            <div class="mt-4">
-                <InputLabel
-                    for="password_confirmation"
-                    value="Confirm Password"
-                />
-
-                <TextInput
-                    id="password_confirmation"
-                    type="password"
-                    class="mt-1 block w-full"
-                    v-model="form.password_confirmation"
-                    required
-                    autocomplete="new-password"
-                />
-
-                <InputError
-                    class="mt-2"
-                    :message="form.errors.password_confirmation"
-                />
-            </div>
-
-            <div class="mt-4 flex items-center justify-end">
-                <Link
-                    :href="route('login')"
-                    class="rounded-md text-sm text-gray-600 underline hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
-                >
-                    Already registered?
-                </Link>
-
-                <PrimaryButton
-                    class="ms-4"
-                    :class="{ 'opacity-25': form.processing }"
-                    :disabled="form.processing"
-                >
-                    Register
-                </PrimaryButton>
-            </div>
-        </form>
-
-        <div class="relative my-6">
-            <div class="absolute inset-0 flex items-center">
-                <div class="w-full border-t border-slate-200" />
-            </div>
-            <div class="relative flex justify-center text-sm">
-                <span class="bg-white px-2 text-slate-500">or</span>
-            </div>
+        <div class="mb-6">
+            <h1 class="font-display text-2xl font-bold tracking-tight text-[#1C1917]">
+                Create your account
+            </h1>
+            <p class="mt-1.5 text-sm text-[#57534E]">
+                Start tracking rent and bills with your housemates.
+            </p>
         </div>
 
         <a
             href="/auth/google"
-            class="inline-flex w-full items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+            class="inline-flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-stone-300 bg-white text-sm font-medium text-[#1C1917] shadow-sm transition hover:bg-stone-50"
         >
+            <GoogleIcon />
             Continue with Google
         </a>
+
+        <div class="relative my-6">
+            <div class="absolute inset-0 flex items-center" aria-hidden="true">
+                <div class="w-full border-t border-stone-200" />
+            </div>
+            <div class="relative flex justify-center text-xs">
+                <span class="bg-white px-3 text-stone-500">or register with email</span>
+            </div>
+        </div>
+
+        <form class="space-y-4" @submit.prevent="submit">
+            <div>
+                <InputLabel for="name" value="Name" />
+                <TextInput
+                    id="name"
+                    type="text"
+                    v-model="form.name"
+                    required
+                    autofocus
+                    autocomplete="name"
+                    placeholder="e.g. Amir Hakim"
+                />
+                <InputError :message="form.errors.name" />
+            </div>
+
+            <div>
+                <InputLabel for="email" value="Email" />
+                <TextInput
+                    id="email"
+                    type="email"
+                    v-model="form.email"
+                    required
+                    autocomplete="username"
+                    placeholder="you@example.com"
+                />
+                <InputError :message="form.errors.email" />
+            </div>
+
+            <div>
+                <InputLabel for="password" value="Password" />
+                <TextInput
+                    id="password"
+                    type="password"
+                    v-model="form.password"
+                    required
+                    autocomplete="new-password"
+                    placeholder="••••••••"
+                />
+                <InputError :message="form.errors.password" />
+            </div>
+
+            <div>
+                <InputLabel for="password_confirmation" value="Confirm Password" />
+                <TextInput
+                    id="password_confirmation"
+                    type="password"
+                    v-model="form.password_confirmation"
+                    required
+                    autocomplete="new-password"
+                    placeholder="••••••••"
+                />
+                <InputError :message="form.errors.password_confirmation" />
+            </div>
+
+            <PrimaryButton
+                class="w-full"
+                :class="{ 'opacity-50': form.processing }"
+                :disabled="form.processing"
+            >
+                Create account
+            </PrimaryButton>
+        </form>
+
+        <template #footer>
+            Already have an account?
+            <Link
+                :href="route('login')"
+                class="font-semibold text-[#14532D] hover:underline"
+            >
+                Log in
+            </Link>
+        </template>
     </GuestLayout>
 </template>

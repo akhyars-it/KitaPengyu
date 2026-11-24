@@ -9,8 +9,8 @@ const props = defineProps<{
 
 const classes = computed(() =>
     props.active
-        ? 'inline-flex h-11 items-center rounded-xl bg-slate-900 px-3 text-sm font-semibold text-white'
-        : 'inline-flex h-11 items-center rounded-xl px-3 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900',
+        ? 'inline-flex items-center rounded-xl bg-white px-3.5 py-2 text-sm font-semibold text-[#1C1917] shadow-sm ring-1 ring-stone-200/80'
+        : 'inline-flex items-center rounded-xl px-3.5 py-2 text-sm font-medium text-stone-500 transition hover:bg-stone-200/40 hover:text-[#1C1917]',
 );
 </script>
 

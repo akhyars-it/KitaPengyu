@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
+import CategoryIcon from '@/Components/CategoryIcon.vue';
 import InputError from '@/Components/InputError.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
+import { avatarTone, initials } from '@/lib/avatar';
 import { adjacentMonth, formatMonth, formatMyr } from '@/lib/money';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
@@ -76,6 +78,27 @@ const hasPersonalDues = computed(
     () => props.summary.my_outstanding_sen > 0 || hasUnpaidShares.value,
 );
 
+const collectedPercent = computed(() => {
+    if (props.summary.household_total_sen <= 0) {
+        return 0;
+    }
+
+    return Math.min(
+        100,
+        Math.round(
+            (props.summary.household_paid_sen / props.summary.household_total_sen) * 100,
+        ),
+    );
+});
+
+const depositPercent = computed(() => {
+    if (props.total_held_deposits <= 0) {
+        return 0;
+    }
+
+    return Math.min(100, Math.round((props.my_deposit / props.total_held_deposits) * 100));
+});
+
 const form = useForm({
     expense_participant_ids: [] as Array<number | string>,
     receipt: null as File | null,
@@ -125,360 +148,555 @@ const submitSelected = () => {
     <Head title="Dashboard" />
 
     <AuthenticatedLayout>
-        <template #header>
-            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="mx-auto max-w-6xl px-4 pt-8 sm:px-6">
+            <div class="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
                 <div>
-                    <h2 class="text-xl font-semibold tracking-tight text-slate-900">
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                        Household overview
+                    </p>
+                    <h1
+                        class="mt-1.5 font-display text-2xl font-extrabold tracking-tight text-[#1C1917] sm:text-3xl"
+                    >
                         {{ formatMonth(month) }}
-                    </h2>
-                    <p class="mt-1 text-sm text-slate-500">
-                        {{ isAdmin ? 'Household overview' : 'Your share this month' }}
-                    </p>
-                </div>
-                <Link v-if="isAdmin" :href="route('expenses.create')">
-                    <PrimaryButton>Add expense</PrimaryButton>
-                </Link>
-            </div>
-        </template>
-
-        <div class="py-6 sm:py-8">
-            <div class="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8">
-                <div class="flex items-center gap-1 rounded-2xl border border-slate-100 bg-white p-1 shadow-sm">
-                    <Link
-                        :href="route('dashboard', { month: adjacentMonth(month, -1) })"
-                        preserve-state
-                        preserve-scroll
-                        class="inline-flex h-11 flex-1 items-center justify-center rounded-xl px-3 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                    >
-                        &lt; Previous
-                    </Link>
-                    <label class="relative min-w-0 flex-1">
-                        <span class="sr-only">Jump to month</span>
-                        <input
-                            type="month"
-                            :value="month"
-                            class="h-11 w-full cursor-pointer border-0 bg-transparent text-center text-sm font-semibold text-slate-900 shadow-none focus:border-0 focus:outline-none focus:ring-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
-                            @change="jumpToMonth"
-                        />
-                    </label>
-                    <Link
-                        :href="route('dashboard', { month: adjacentMonth(month, 1) })"
-                        preserve-state
-                        preserve-scroll
-                        class="inline-flex h-11 flex-1 items-center justify-center rounded-xl px-3 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                    >
-                        Next &gt;
-                    </Link>
+                    </h1>
                 </div>
 
-                <section
-                    v-if="hasPersonalDues"
-                    class="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm"
-                >
-                    <p class="text-sm font-medium text-slate-500">How much do I owe?</p>
-                    <p class="mt-2 text-3xl font-extrabold tracking-tight text-slate-900">
-                        {{ formatMyr(summary.my_outstanding_sen) }}
-                    </p>
-                    <p class="mt-2 text-sm text-slate-500">
-                        Paid {{ formatMyr(summary.my_paid_sen) }} of
-                        {{ formatMyr(summary.my_total_sen) }} this month
-                    </p>
-                    <div v-if="hasUnpaidShares" class="mt-5 flex flex-wrap gap-2">
-                        <PrimaryButton @click="showingSettleUp = !showingSettleUp">
-                            Settle Up
-                        </PrimaryButton>
-                        <SecondaryButton
-                            v-if="showingSettleUp"
-                            @click="showingSettleUp = false"
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <div
+                        class="inline-flex items-center rounded-xl border border-stone-200 bg-white p-1 shadow-sm"
+                    >
+                        <Link
+                            :href="route('dashboard', { month: adjacentMonth(month, -1) })"
+                            preserve-state
+                            preserve-scroll
+                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-stone-500 transition hover:bg-stone-50 hover:text-[#1C1917]"
+                            aria-label="Previous month"
                         >
-                            Cancel
-                        </SecondaryButton>
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+                            </svg>
+                        </Link>
+                        <label class="relative min-w-[8.5rem]">
+                            <span class="sr-only">Jump to month</span>
+                            <input
+                                type="month"
+                                :value="month"
+                                class="h-9 w-full cursor-pointer border-0 bg-transparent text-center text-sm font-semibold tabular-nums text-[#1C1917] shadow-none focus:border-0 focus:outline-none focus:ring-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
+                                @change="jumpToMonth"
+                            />
+                        </label>
+                        <Link
+                            :href="route('dashboard', { month: adjacentMonth(month, 1) })"
+                            preserve-state
+                            preserve-scroll
+                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-stone-500 transition hover:bg-stone-50 hover:text-[#1C1917]"
+                            aria-label="Next month"
+                        >
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                            </svg>
+                        </Link>
                     </div>
-                </section>
 
-                <section
-                    v-if="hasPersonalDues"
-                    class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm"
+                    <Link v-if="isAdmin" :href="route('expenses.create')">
+                        <PrimaryButton class="w-full gap-1.5 sm:w-auto">
+                            <span aria-hidden="true">+</span>
+                            Add expense
+                        </PrimaryButton>
+                    </Link>
+                </div>
+            </div>
+
+            <section
+                v-if="hasPersonalDues"
+                class="mt-6 rounded-2xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(28,25,23,0.04)] sm:p-6"
+            >
+                <p class="text-xs font-medium text-stone-500">How much do I owe?</p>
+                <p class="mt-1.5 font-display text-3xl font-bold tabular-nums tracking-tight text-[#1C1917]">
+                    {{ formatMyr(summary.my_outstanding_sen) }}
+                </p>
+                <p class="mt-2 text-sm text-stone-500">
+                    Paid
+                    <span class="tabular-nums">{{ formatMyr(summary.my_paid_sen) }}</span>
+                    of
+                    <span class="tabular-nums">{{ formatMyr(summary.my_total_sen) }}</span>
+                    this month
+                </p>
+                <div v-if="hasUnpaidShares" class="mt-5 flex flex-wrap gap-2">
+                    <PrimaryButton @click="showingSettleUp = !showingSettleUp">
+                        Settle Up
+                    </PrimaryButton>
+                    <SecondaryButton v-if="showingSettleUp" @click="showingSettleUp = false">
+                        Cancel
+                    </SecondaryButton>
+                </div>
+            </section>
+
+            <div
+                v-if="isAdmin"
+                class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+            >
+                <div
+                    class="rounded-2xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(28,25,23,0.04)]"
                 >
-                    <p class="text-sm text-slate-500">Security Deposit</p>
-                    <p class="mt-2 text-2xl font-bold tracking-tight text-slate-900">
-                        {{ formatMyr(my_deposit) }}
+                    <p class="text-xs font-medium text-stone-500">Total Expenses</p>
+                    <p class="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#1C1917]">
+                        {{ formatMyr(summary.household_total_sen) }}
                     </p>
-                </section>
+                    <p class="mt-1 text-xs text-stone-400">
+                        {{ expenses.length }}
+                        {{ expenses.length === 1 ? 'bill' : 'bills' }} this month
+                    </p>
+                </div>
 
                 <div
-                    v-if="isAdmin"
-                    class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+                    class="rounded-2xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(28,25,23,0.04)]"
                 >
-                    <div class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-                        <p class="text-sm text-slate-500">Total Expenses</p>
-                        <p class="mt-2 text-2xl font-bold tracking-tight text-slate-900">
-                            {{ formatMyr(summary.household_total_sen) }}
-                        </p>
+                    <p class="text-xs font-medium text-stone-500">Collected</p>
+                    <p class="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#14532D]">
+                        {{ formatMyr(summary.household_paid_sen) }}
+                    </p>
+                    <div class="mt-3 h-1 overflow-hidden rounded-full bg-stone-100">
+                        <div
+                            class="h-full rounded-full bg-[#14532D] transition-all"
+                            :style="{ width: `${collectedPercent}%` }"
+                        />
                     </div>
-                    <div class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-                        <p class="text-sm text-slate-500">Collected</p>
-                        <p class="mt-2 text-2xl font-bold tracking-tight text-emerald-700">
-                            {{ formatMyr(summary.household_paid_sen) }}
-                        </p>
+                    <p class="mt-1.5 text-xs tabular-nums text-stone-400">
+                        {{ collectedPercent }}% collected
+                    </p>
+                </div>
+
+                <div
+                    class="rounded-2xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(28,25,23,0.04)]"
+                >
+                    <p class="text-xs font-medium text-stone-500">Outstanding</p>
+                    <p
+                        class="mt-1.5 font-display text-2xl font-bold tabular-nums"
+                        :class="
+                            summary.household_outstanding_sen > 0
+                                ? 'text-rose-600'
+                                : 'text-[#1C1917]'
+                        "
+                    >
+                        {{ formatMyr(summary.household_outstanding_sen) }}
+                    </p>
+                    <p
+                        v-if="summary.household_outstanding_sen === 0"
+                        class="mt-1 text-xs font-medium text-emerald-700"
+                    >
+                        All settled
+                    </p>
+                </div>
+
+                <div
+                    class="rounded-2xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(28,25,23,0.04)]"
+                >
+                    <p class="text-xs font-medium text-stone-500">Security Deposit</p>
+                    <p class="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#1C1917]">
+                        {{ formatMyr(my_deposit) }}
+                        <span class="text-sm font-medium tabular-nums text-stone-400">
+                            / {{ formatMyr(total_held_deposits) }}
+                        </span>
+                    </p>
+                    <div class="mt-3 h-1 overflow-hidden rounded-full bg-stone-100">
+                        <div
+                            class="h-full rounded-full bg-[#14532D]/70 transition-all"
+                            :style="{ width: `${depositPercent}%` }"
+                        />
                     </div>
-                    <div class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-                        <p class="text-sm text-slate-500">Outstanding</p>
-                        <p class="mt-2 text-2xl font-bold tracking-tight text-rose-700">
-                            {{ formatMyr(summary.household_outstanding_sen) }}
-                        </p>
-                    </div>
-                    <div class="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-                        <p class="text-sm text-slate-500">Security Deposit</p>
-                        <p class="mt-2 text-2xl font-bold tracking-tight text-slate-900">
-                            {{ formatMyr(my_deposit) }}
-                            <span class="text-base font-medium text-slate-400">
-                                / {{ formatMyr(total_held_deposits) }}
-                            </span>
-                        </p>
+                </div>
+            </div>
+
+            <div
+                v-else-if="!hasPersonalDues"
+                class="mt-6 rounded-2xl border border-stone-200/90 bg-white p-5 shadow-[0_1px_3px_rgba(28,25,23,0.04)]"
+            >
+                <p class="text-xs font-medium text-stone-500">Security Deposit</p>
+                <p class="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#1C1917]">
+                    {{ formatMyr(my_deposit) }}
+                </p>
+            </div>
+
+            <section
+                class="mt-6 overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-[0_1px_3px_rgba(28,25,23,0.04)]"
+            >
+                <div class="flex items-center justify-between gap-3 border-b border-stone-100 px-5 py-4 sm:px-6">
+                    <div class="flex items-center gap-2">
+                        <h2 class="font-display text-base font-bold tracking-tight text-[#1C1917]">
+                            {{ isAdmin ? 'Expenses' : 'Your expenses' }}
+                        </h2>
+                        <span
+                            class="inline-flex items-center rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-stone-600"
+                        >
+                            {{ expenses.length }}
+                        </span>
                     </div>
                 </div>
 
-                <section class="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
-                    <div class="border-b border-slate-100 px-5 py-4 sm:px-6">
-                        <h3 class="font-semibold text-slate-900">
-                            {{ isAdmin ? 'Expenses' : 'Your expenses' }}
-                        </h3>
-                    </div>
-
-                    <div v-if="expenses.length" class="space-y-3 p-4 md:hidden">
-                        <div
-                            v-for="expense in expenses"
-                            :key="expense.id"
-                            class="flex items-start gap-3 rounded-2xl border border-slate-100 p-4"
-                        >
-                            <input
-                                v-if="showingSettleUp && expense.share?.status === 'unpaid'"
-                                type="checkbox"
-                                :value="expense.share.id"
-                                v-model="form.expense_participant_ids"
-                                class="mt-1 rounded border-slate-300 text-slate-900 shadow-sm focus:ring-slate-900"
-                            />
-                            <Link
-                                :href="route('expenses.show', expense.id)"
-                                class="flex min-w-0 flex-1 items-start gap-3"
-                            >
-                                <span
-                                    class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-sm font-bold text-white"
-                                >
-                                    {{ expense.category.charAt(0) }}
-                                </span>
-                                <div class="min-w-0 flex-1">
-                                    <div class="flex items-start justify-between gap-2">
-                                        <div>
-                                            <p class="font-semibold text-slate-900">{{ expense.name }}</p>
-                                            <p class="text-sm text-slate-500">{{ expense.category }}</p>
-                                        </div>
-                                        <p class="text-sm font-semibold text-slate-900">
-                                            {{ formatMyr(expense.amount_sen) }}
-                                        </p>
-                                    </div>
-                                    <div class="mt-2 flex flex-wrap items-center gap-2">
-                                        <p class="text-sm text-slate-500">
-                                            Your share
-                                            {{ formatMyr(expense.my_share_sen ?? 0) }}
-                                        </p>
-                                        <StatusBadge
-                                            v-if="expense.my_status"
-                                            :status="expense.my_status"
-                                        />
-                                        <span
+                <div v-if="expenses.length" class="space-y-2 p-3 md:hidden">
+                    <Link
+                        v-for="expense in expenses"
+                        :key="expense.id"
+                        :href="route('expenses.show', expense.id)"
+                        class="flex items-start gap-3 rounded-xl border border-stone-100 p-3.5 transition-colors hover:bg-stone-50/80"
+                    >
+                        <input
+                            v-if="showingSettleUp && expense.share?.status === 'unpaid'"
+                            type="checkbox"
+                            :value="expense.share.id"
+                            v-model="form.expense_participant_ids"
+                            class="mt-2 rounded border-stone-300 text-[#14532D] shadow-sm focus:ring-[#14532D]"
+                            @click.stop
+                        />
+                        <CategoryIcon :category="expense.category" />
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <p class="flex items-center gap-1.5 font-semibold text-[#1C1917]">
+                                        <span class="truncate">{{ expense.name }}</span>
+                                        <svg
                                             v-if="expense.locked"
-                                            title="Locked: Payments in progress"
-                                            class="inline-flex items-center gap-1 text-xs text-slate-400"
+                                            title="Locked after payment"
+                                            class="h-3.5 w-3.5 shrink-0 text-stone-400"
+                                            fill="none"
+                                            viewBox="0 0 24 24"
+                                            stroke="currentColor"
+                                            stroke-width="2"
                                         >
-                                            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-                                            </svg>
-                                            Locked
+                                            <path
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"
+                                            />
+                                        </svg>
+                                    </p>
+                                    <p class="text-sm text-stone-500">{{ expense.category }}</p>
+                                </div>
+                                <p class="shrink-0 text-sm font-semibold tabular-nums text-[#1C1917]">
+                                    {{ formatMyr(expense.amount_sen) }}
+                                </p>
+                            </div>
+                            <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+                                <p
+                                    class="text-sm tabular-nums"
+                                    :class="
+                                        (expense.my_share_sen ?? 0) === 0
+                                            ? 'text-stone-400'
+                                            : 'text-stone-500'
+                                    "
+                                >
+                                    Your share {{ formatMyr(expense.my_share_sen ?? 0) }}
+                                </p>
+                                <StatusBadge
+                                    v-if="expense.my_status"
+                                    :status="expense.my_status"
+                                />
+                                <StatusBadge
+                                    v-else-if="(expense.my_share_sen ?? 0) === 0"
+                                    status="not_included"
+                                />
+                            </div>
+                        </div>
+                    </Link>
+                </div>
+
+                <div v-if="expenses.length" class="hidden overflow-x-auto md:block">
+                    <table class="min-w-full text-left text-sm">
+                        <thead class="bg-stone-50/80 text-stone-500">
+                            <tr>
+                                <th v-if="showingSettleUp" class="w-12 px-6 py-3" />
+                                <th class="px-6 py-3 font-medium">Expense</th>
+                                <th class="px-6 py-3 text-right font-medium">Total</th>
+                                <th class="px-6 py-3 text-right font-medium">Your share</th>
+                                <th class="px-6 py-3 text-right font-medium">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-stone-100">
+                            <tr
+                                v-for="expense in expenses"
+                                :key="expense.id"
+                                class="cursor-pointer transition-colors hover:bg-stone-50/80"
+                                @click="router.visit(route('expenses.show', expense.id))"
+                            >
+                                <td v-if="showingSettleUp" class="px-6 py-4" @click.stop>
+                                    <input
+                                        v-if="expense.share?.status === 'unpaid'"
+                                        type="checkbox"
+                                        :value="expense.share.id"
+                                        v-model="form.expense_participant_ids"
+                                        class="rounded border-stone-300 text-[#14532D] shadow-sm focus:ring-[#14532D]"
+                                    />
+                                </td>
+                                <td class="px-6 py-4">
+                                    <div class="flex items-center gap-3">
+                                        <CategoryIcon :category="expense.category" />
+                                        <span>
+                                            <span
+                                                class="flex items-center gap-1.5 font-semibold text-[#1C1917]"
+                                            >
+                                                {{ expense.name }}
+                                                <svg
+                                                    v-if="expense.locked"
+                                                    title="Locked after payment"
+                                                    class="h-4 w-4 text-stone-400"
+                                                    fill="none"
+                                                    viewBox="0 0 24 24"
+                                                    stroke="currentColor"
+                                                    stroke-width="2"
+                                                >
+                                                    <path
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                        d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"
+                                                    />
+                                                </svg>
+                                            </span>
+                                            <span class="block text-stone-500">{{
+                                                expense.category
+                                            }}</span>
                                         </span>
                                     </div>
-                                </div>
-                            </Link>
-                        </div>
-                    </div>
-
-                    <div v-if="expenses.length" class="hidden overflow-x-auto md:block">
-                        <table class="min-w-full text-left text-sm">
-                            <thead class="bg-slate-50 text-slate-500">
-                                <tr>
-                                    <th v-if="showingSettleUp" class="w-12 px-6 py-3" />
-                                    <th class="px-6 py-3 font-medium">Expense</th>
-                                    <th class="px-6 py-3 font-medium">Total</th>
-                                    <th class="px-6 py-3 font-medium">Your share</th>
-                                    <th class="px-6 py-3 font-medium">Status</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-slate-100">
-                                <tr
-                                    v-for="expense in expenses"
-                                    :key="expense.id"
-                                    class="hover:bg-slate-50"
+                                </td>
+                                <td class="px-6 py-4 text-right font-medium tabular-nums text-[#1C1917]">
+                                    {{ formatMyr(expense.amount_sen) }}
+                                </td>
+                                <td
+                                    class="px-6 py-4 text-right tabular-nums"
+                                    :class="
+                                        (expense.my_share_sen ?? 0) === 0
+                                            ? 'text-stone-400'
+                                            : 'text-stone-700'
+                                    "
                                 >
-                                    <td v-if="showingSettleUp" class="px-6 py-4">
-                                        <input
-                                            v-if="expense.share?.status === 'unpaid'"
-                                            type="checkbox"
-                                            :value="expense.share.id"
-                                            v-model="form.expense_participant_ids"
-                                            class="rounded border-slate-300 text-slate-900 shadow-sm focus:ring-slate-900"
-                                        />
-                                    </td>
-                                    <td class="px-6 py-4">
-                                        <Link
-                                            :href="route('expenses.show', expense.id)"
-                                            class="flex items-center gap-3"
-                                        >
-                                            <span
-                                                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-slate-900 text-xs font-bold text-white"
-                                            >
-                                                {{ expense.category.charAt(0) }}
-                                            </span>
-                                            <span>
-                                                <span class="flex items-center gap-2 font-semibold text-slate-900">
-                                                    {{ expense.name }}
-                                                    <svg
-                                                        v-if="expense.locked"
-                                                        title="Locked: Payments in progress"
-                                                        class="h-4 w-4 text-slate-400"
-                                                        fill="none"
-                                                        viewBox="0 0 24 24"
-                                                        stroke="currentColor"
-                                                        stroke-width="2"
-                                                    >
-                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-                                                    </svg>
-                                                </span>
-                                                <span class="block text-slate-500">{{ expense.category }}</span>
-                                            </span>
-                                        </Link>
-                                    </td>
-                                    <td class="px-6 py-4 font-medium text-slate-900">
-                                        {{ formatMyr(expense.amount_sen) }}
-                                    </td>
-                                    <td class="px-6 py-4 text-slate-700">
-                                        {{ formatMyr(expense.my_share_sen ?? 0) }}
-                                    </td>
-                                    <td class="px-6 py-4">
-                                        <StatusBadge
-                                            v-if="expense.my_status"
-                                            :status="expense.my_status"
-                                        />
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    <p v-else class="px-6 py-10 text-sm text-slate-500">
-                        No expenses for {{ formatMonth(month) }} yet.
-                    </p>
+                                    {{ formatMyr(expense.my_share_sen ?? 0) }}
+                                </td>
+                                <td class="px-6 py-4 text-right">
+                                    <StatusBadge
+                                        v-if="expense.my_status"
+                                        :status="expense.my_status"
+                                    />
+                                    <StatusBadge
+                                        v-else-if="(expense.my_share_sen ?? 0) === 0"
+                                        status="not_included"
+                                    />
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
 
-                    <form
-                        v-if="showingSettleUp && hasUnpaidShares"
-                        class="space-y-4 border-t border-slate-100 px-5 py-5 sm:px-6"
-                        @submit.prevent="submitSelected"
-                    >
-                        <div class="flex items-center justify-between rounded-2xl bg-slate-50 px-4 py-3">
-                            <p class="text-sm font-medium text-slate-500">Selected total</p>
-                            <p class="text-lg font-bold text-slate-900">{{ formatMyr(selectedTotalSen) }}</p>
-                        </div>
-                        <InputError :message="form.errors.expense_participant_ids" />
+                <p v-else class="px-6 py-10 text-sm text-stone-500">
+                    No expenses for {{ formatMonth(month) }} yet.
+                </p>
 
-                        <div>
-                            <label for="receipt" class="text-sm font-medium text-slate-700">Receipt</label>
-                            <input
-                                id="receipt"
-                                type="file"
-                                accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
-                                class="mt-1 block w-full text-sm text-slate-600 file:me-4 file:rounded-xl file:border-0 file:bg-slate-900 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-slate-800"
-                                @change="
-                                    form.receipt =
-                                        ($event.target as HTMLInputElement).files?.[0] ??
-                                        null
-                                "
-                            />
-                            <InputError class="mt-2" :message="form.errors.receipt" />
-                        </div>
-
-                        <div class="flex justify-end">
-                            <PrimaryButton
-                                :class="{ 'opacity-25': form.processing }"
-                                :disabled="form.processing || form.expense_participant_ids.length === 0"
-                            >
-                                Pay Selected
-                            </PrimaryButton>
-                        </div>
-                    </form>
-                </section>
-
-                <section
-                    v-if="isAdmin && housemates.length"
-                    class="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm"
+                <form
+                    v-if="showingSettleUp && hasUnpaidShares"
+                    class="space-y-4 border-t border-stone-100 px-5 py-5 sm:px-6"
+                    @submit.prevent="submitSelected"
                 >
-                    <div class="border-b border-slate-100 px-6 py-4">
-                        <h3 class="font-semibold text-slate-900">By housemate</h3>
-                    </div>
-                    <div class="space-y-3 p-4 md:hidden">
-                        <div
-                            v-for="member in housemates"
-                            :key="member.id"
-                            class="rounded-2xl border border-slate-100 p-4"
+                    <div
+                        class="flex items-center justify-between rounded-xl bg-stone-50 px-4 py-3"
+                    >
+                        <p class="text-sm font-medium text-stone-500">Selected total</p>
+                        <p
+                            class="font-display text-lg font-bold tabular-nums"
+                            :class="
+                                selectedTotalSen > 0 ? 'text-[#14532D]' : 'text-stone-400'
+                            "
                         >
-                            <div class="flex items-center justify-between gap-2">
-                                <p class="font-semibold text-slate-900">{{ member.name }}</p>
+                            {{ formatMyr(selectedTotalSen) }}
+                        </p>
+                    </div>
+                    <InputError :message="form.errors.expense_participant_ids" />
+
+                    <div>
+                        <input
+                            id="receipt"
+                            type="file"
+                            accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                            class="sr-only"
+                            @change="
+                                form.receipt =
+                                    ($event.target as HTMLInputElement).files?.[0] ?? null
+                            "
+                        />
+                        <label
+                            for="receipt"
+                            class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-dashed border-stone-300 bg-stone-50/50 p-4 transition hover:border-[#14532D]/50 hover:bg-stone-50"
+                        >
+                            <span class="flex min-w-0 items-center gap-3">
                                 <span
-                                    v-if="member.inactive"
-                                    class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500"
+                                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-600"
+                                    aria-hidden="true"
                                 >
-                                    Inactive
+                                    <svg
+                                        class="h-5 w-5"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        stroke-width="1.8"
+                                    >
+                                        <path
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                            d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"
+                                        />
+                                    </svg>
                                 </span>
+                                <span class="min-w-0">
+                                    <span
+                                        class="block text-sm font-semibold"
+                                        :class="
+                                            form.receipt
+                                                ? 'text-[#14532D]'
+                                                : 'text-[#1C1917]'
+                                        "
+                                    >
+                                        {{
+                                            form.receipt
+                                                ? form.receipt.name
+                                                : 'Upload payment receipt'
+                                        }}
+                                    </span>
+                                    <span class="mt-0.5 block text-xs text-stone-500">
+                                        DuitNow / bank transfer slip (JPG, PNG, or PDF)
+                                    </span>
+                                </span>
+                            </span>
+                            <span
+                                class="shrink-0 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700"
+                            >
+                                {{ form.receipt ? 'Change' : 'Browse file' }}
+                            </span>
+                        </label>
+                        <InputError :message="form.errors.receipt" />
+                    </div>
+
+                    <div class="flex justify-end">
+                        <PrimaryButton
+                            :class="{ 'opacity-50': form.processing }"
+                            :disabled="form.processing || form.expense_participant_ids.length === 0"
+                        >
+                            Pay Selected
+                        </PrimaryButton>
+                    </div>
+                </form>
+            </section>
+
+            <section
+                v-if="isAdmin && housemates.length"
+                class="mt-6 overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-[0_1px_3px_rgba(28,25,23,0.04)]"
+            >
+                <div class="border-b border-stone-100 px-6 py-4">
+                    <h2 class="font-display text-base font-bold tracking-tight text-[#1C1917]">
+                        By housemate
+                    </h2>
+                </div>
+
+                <div class="space-y-2 p-3 md:hidden">
+                    <div
+                        v-for="member in housemates"
+                        :key="member.id"
+                        class="rounded-xl border border-stone-100 p-4"
+                    >
+                        <div class="flex items-center gap-3">
+                            <span
+                                class="inline-flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
+                                :class="avatarTone(member.name)"
+                            >
+                                {{ initials(member.name) }}
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-2">
+                                    <p class="truncate font-semibold text-[#1C1917]">
+                                        {{ member.name }}
+                                    </p>
+                                    <span
+                                        v-if="member.inactive"
+                                        class="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-500"
+                                    >
+                                        Inactive
+                                    </span>
+                                </div>
+                                <p
+                                    class="mt-0.5 text-sm tabular-nums"
+                                    :class="
+                                        member.outstanding_sen > 0
+                                            ? 'font-semibold text-rose-600'
+                                            : 'text-stone-400'
+                                    "
+                                >
+                                    Outstanding {{ formatMyr(member.outstanding_sen) }}
+                                </p>
                             </div>
-                            <p class="mt-2 text-sm text-slate-500">
-                                Outstanding {{ formatMyr(member.outstanding_sen) }}
-                            </p>
                         </div>
                     </div>
-                    <div class="hidden overflow-x-auto md:block">
-                        <table class="min-w-full text-left text-sm">
-                            <thead class="bg-slate-50 text-slate-500">
-                                <tr>
-                                    <th class="px-6 py-3 font-medium">Member</th>
-                                    <th class="px-6 py-3 font-medium">Total</th>
-                                    <th class="px-6 py-3 font-medium">Paid</th>
-                                    <th class="px-6 py-3 font-medium">Outstanding</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-slate-100">
-                                <tr
-                                    v-for="member in housemates"
-                                    :key="member.id"
-                                    class="hover:bg-slate-50"
-                                >
-                                    <td class="px-6 py-3 text-slate-900">
-                                        <span class="font-medium">{{ member.name }}</span>
+                </div>
+
+                <div class="hidden overflow-x-auto md:block">
+                    <table class="min-w-full text-left text-sm">
+                        <thead class="bg-stone-50/80 text-stone-500">
+                            <tr>
+                                <th class="px-6 py-3 font-medium">Member</th>
+                                <th class="px-6 py-3 text-right font-medium">Total</th>
+                                <th class="px-6 py-3 text-right font-medium">Paid</th>
+                                <th class="px-6 py-3 text-right font-medium">Outstanding</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-stone-100">
+                            <tr
+                                v-for="member in housemates"
+                                :key="member.id"
+                                class="transition-colors hover:bg-stone-50/80"
+                            >
+                                <td class="px-6 py-3">
+                                    <div class="flex items-center gap-3">
+                                        <span
+                                            class="inline-flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
+                                            :class="avatarTone(member.name)"
+                                        >
+                                            {{ initials(member.name) }}
+                                        </span>
+                                        <span class="font-medium text-[#1C1917]">
+                                            {{ member.name }}
+                                        </span>
                                         <span
                                             v-if="member.inactive"
-                                            class="ms-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500"
+                                            class="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-500"
                                         >
                                             Inactive
                                         </span>
-                                    </td>
-                                    <td class="px-6 py-3">{{ formatMyr(member.total_sen) }}</td>
-                                    <td class="px-6 py-3">{{ formatMyr(member.paid_sen) }}</td>
-                                    <td class="px-6 py-3 font-medium">
-                                        {{ formatMyr(member.outstanding_sen) }}
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </section>
-            </div>
+                                    </div>
+                                </td>
+                                <td class="px-6 py-3 text-right tabular-nums text-stone-700">
+                                    {{ formatMyr(member.total_sen) }}
+                                </td>
+                                <td
+                                    class="px-6 py-3 text-right tabular-nums"
+                                    :class="
+                                        member.outstanding_sen === 0 && member.paid_sen > 0
+                                            ? 'font-semibold text-[#14532D]'
+                                            : 'text-stone-700'
+                                    "
+                                >
+                                    {{ formatMyr(member.paid_sen) }}
+                                </td>
+                                <td
+                                    class="px-6 py-3 text-right tabular-nums"
+                                    :class="
+                                        member.outstanding_sen > 0
+                                            ? 'font-semibold text-rose-600'
+                                            : 'text-stone-400'
+                                    "
+                                >
+                                    {{ formatMyr(member.outstanding_sen) }}
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
         </div>
     </AuthenticatedLayout>
 </template>

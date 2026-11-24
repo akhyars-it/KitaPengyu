@@ -92,6 +92,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::patch('/house/settings', [HouseController::class, 'update'])->name('house.update');
             Route::post('/house/code/regenerate', [HouseController::class, 'regenerateCode'])->name('house.code.regenerate');
             Route::post('/house/code/disable', [HouseController::class, 'disableCode'])->name('house.code.disable');
+            Route::post('/house/code/enable', [HouseController::class, 'enableCode'])->name('house.code.enable');
 
             Route::post('/deposits', [DepositController::class, 'store'])->name('deposits.store');
             Route::post('/deposits/{deposit}/deductions', [DepositController::class, 'storeDeduction'])->name('deposits.deductions.store');
