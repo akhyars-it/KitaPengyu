@@ -13,6 +13,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 #[Fillable(['name', 'email', 'password', 'profile_picture', 'google_id', 'avatar'])]
 #[Hidden(['password', 'remember_token'])]
@@ -30,6 +33,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'deleted_at' => 'datetime',
             'password' => 'hashed',
         ];
     }
@@ -82,5 +86,49 @@ class User extends Authenticatable implements MustVerifyEmail
             ])
             ->values()
             ->all();
+    }
+
+    public function isAnonymised(): bool
+    {
+        return $this->deleted_at !== null;
+    }
+
+    /**
+     * "Delete" the account without touching shared financial history.
+     *
+     * The row stays so expense shares, deposits, payments and audit logs
+     * keep pointing at it, but every personal detail and credential is
+     * removed and the user can no longer sign in.
+     */
+    public function anonymise(): void
+    {
+        DB::transaction(function (): void {
+            $profilePicture = $this->profile_picture;
+            $originalEmail = $this->email;
+
+            $this->forceFill([
+                'name' => 'Deleted user',
+                'email' => 'deleted+'.$this->getKey().'@invalid.rumah',
+                'pending_email' => null,
+                'email_verified_at' => null,
+                'password' => null,
+                'remember_token' => Str::random(60),
+                'google_id' => null,
+                'avatar' => null,
+                'profile_picture' => null,
+                'deleted_at' => now(),
+            ])->save();
+
+            $this->notifications()->delete();
+            DB::table('password_reset_tokens')->where('email', $originalEmail)->delete();
+
+            if (config('session.driver') === 'database') {
+                DB::table(config('session.table', 'sessions'))->where('user_id', $this->getKey())->delete();
+            }
+
+            if ($profilePicture) {
+                DB::afterCommit(fn () => Storage::disk('public')->delete($profilePicture));
+            }
+        });
     }
 }

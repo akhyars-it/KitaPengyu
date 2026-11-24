@@ -2,11 +2,18 @@
 
 namespace Tests\Feature;
 
+use App\Enums\PaymentStatus;
+use App\Models\AuditLog;
+use App\Models\Deposit;
+use App\Models\Expense;
+use App\Models\ExpenseParticipant;
 use App\Models\HouseMember;
 use App\Models\User;
 use App\Notifications\VerifyNewEmailNotification;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Tests\Concerns\CreatesHouses;
 use Tests\TestCase;
 
@@ -162,7 +169,73 @@ class ProfileTest extends TestCase
             ->assertRedirect('/');
 
         $this->assertGuest();
-        $this->assertNull($user->fresh());
+
+        $user->refresh();
+        $this->assertTrue($user->isAnonymised());
+        $this->assertSame('Deleted user', $user->name);
+        $this->assertSame('deleted+'.$user->id.'@invalid.rumah', $user->email);
+        $this->assertNull($user->password);
+        $this->assertNull($user->google_id);
+    }
+
+    public function test_deleting_an_account_keeps_shared_financial_history(): void
+    {
+        Storage::fake('public');
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+        $ali->forceFill(['profile_picture' => 'profile-pictures/ali.jpg', 'google_id' => 'g-ali'])->save();
+        Storage::disk('public')->put('profile-pictures/ali.jpg', 'x');
+
+        $expense = Expense::factory()->create(['house_id' => $house->id, 'created_by' => $admin->id, 'amount_sen' => 2000]);
+        $share = ExpenseParticipant::factory()->create([
+            'expense_id' => $expense->id, 'user_id' => $ali->id, 'amount_sen' => 1000, 'payment_status' => PaymentStatus::Paid,
+        ]);
+        $deposit = Deposit::factory()->create(['house_id' => $house->id, 'user_id' => $ali->id]);
+        $log = AuditLog::query()->create([
+            'house_id' => $house->id, 'expense_id' => $expense->id, 'user_id' => $ali->id,
+            'action' => 'payment_pending', 'description' => 'marked their share',
+        ]);
+
+        $this->actingAs($ali)->post(route('house.leave'))->assertRedirect();
+        $this->actingAs($ali->fresh())
+            ->delete('/profile', ['password' => 'password'])
+            ->assertRedirect('/');
+
+        $this->assertDatabaseHas('expense_participants', ['id' => $share->id, 'user_id' => $ali->id]);
+        $this->assertDatabaseHas('deposits', ['id' => $deposit->id]);
+        $this->assertDatabaseHas('audit_logs', ['id' => $log->id]);
+        $this->assertDatabaseHas('house_members', ['house_id' => $house->id, 'user_id' => $ali->id]);
+        Storage::disk('public')->assertMissing('profile-pictures/ali.jpg');
+
+        $this->post('/login', ['email' => $ali->email, 'password' => 'password'])->assertSessionHasErrors('email');
+        $this->assertGuest();
+    }
+
+    public function test_a_former_admin_who_created_expenses_can_delete_their_account(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $expense = Expense::factory()->create(['house_id' => $house->id, 'created_by' => $admin->id]);
+
+        $this->actingAs($admin)->post(route('house.leave'))->assertRedirect();
+        $this->actingAs($admin->fresh())
+            ->delete('/profile', ['password' => 'password'])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect('/');
+
+        $this->assertTrue($admin->fresh()->isAnonymised());
+        $this->assertSame($admin->id, $expense->fresh()->created_by);
+    }
+
+    public function test_the_database_refuses_to_hard_delete_a_user_with_financial_history(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+        $expense = Expense::factory()->create(['house_id' => $house->id, 'created_by' => $admin->id]);
+        ExpenseParticipant::factory()->create(['expense_id' => $expense->id, 'user_id' => $ali->id]);
+
+        $this->expectException(QueryException::class);
+
+        $ali->delete();
     }
 
     public function test_correct_password_must_be_provided_to_delete_account(): void
