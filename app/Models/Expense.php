@@ -57,6 +57,14 @@ class Expense extends Model
         return $this->hasMany(ExpenseParticipant::class);
     }
 
+    /**
+     * The first bill of the recurring series this bill was generated from.
+     */
+    public function recurringSource(): BelongsTo
+    {
+        return $this->belongsTo(Expense::class, 'recurring_source_id');
+    }
+
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class);

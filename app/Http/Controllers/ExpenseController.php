@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Enums\PaymentStatus;
-use App\Enums\SplitMethod;
 use App\Http\Requests\Expense\StoreExpenseRequest;
 use App\Http\Requests\Expense\UpdateExpenseRequest;
 use App\Models\AuditLog;
@@ -223,7 +222,7 @@ class ExpenseController extends Controller
                 'id' => $log->id,
                 'action' => $log->action,
                 'description' => $log->description,
-                'user_name' => $log->user->name,
+                'user_name' => $log->user?->name ?? 'Rumah (automatic)',
                 'created_at' => $log->created_at?->toIso8601String(),
             ])
             ->values()
@@ -231,19 +230,15 @@ class ExpenseController extends Controller
     }
 
     /**
-     * Remainder-only Admin rows have a null percentage and should not be
-     * treated as originally responsible on the edit form.
+     * Remainder-only Admin rows were not chosen as responsible and should
+     * not be ticked on the edit form.
      *
      * @return list<int>
      */
     private function responsibleUserIdsForEdit(Expense $expense): array
     {
-        if ($expense->split_method !== SplitMethod::Percentage) {
-            return $expense->participants->pluck('user_id')->all();
-        }
-
         return $expense->participants
-            ->filter(fn ($participant) => $participant->percentage !== null)
+            ->reject(fn ($participant) => $participant->remainder_only)
             ->pluck('user_id')
             ->all();
     }

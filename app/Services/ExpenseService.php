@@ -49,16 +49,17 @@ class ExpenseService
             ? $this->assignedPercentages($responsibleUserIds, $percentages)
             : [];
         $shares = $this->shares($method, $amountSen, $responsibleUserIds, $admin->id, $customAmounts, $percentages);
+        $responsible = $this->responsibleFor($method, $shares, $responsibleUserIds, $percentages);
 
-        return $this->withUploadedReceipt($receipt, function (?string $receiptPath) use ($house, $admin, $attributes, $shares, $percentages) {
-            return DB::transaction(function () use ($house, $admin, $attributes, $shares, $percentages, $receiptPath) {
+        return $this->withUploadedReceipt($receipt, function (?string $receiptPath) use ($house, $admin, $attributes, $shares, $percentages, $responsible) {
+            return DB::transaction(function () use ($house, $admin, $attributes, $shares, $percentages, $responsible, $receiptPath) {
                 $expense = $house->expenses()->create([
                     ...$attributes,
                     ...($receiptPath !== null ? ['receipt_path' => $receiptPath] : []),
                     'created_by' => $admin->id,
                 ]);
 
-                $this->syncParticipants($expense, $shares, $percentages);
+                $this->syncParticipants($expense, $shares, $percentages, $responsible);
                 $this->audit->expenseCreated($expense, $admin);
 
                 return $expense;
@@ -90,8 +91,9 @@ class ExpenseService
             ? $this->assignedPercentages($responsibleUserIds, $percentages)
             : [];
         $shares = $this->shares($method, $amountSen, $responsibleUserIds, $admin->id, $customAmounts, $percentages);
+        $responsible = $this->responsibleFor($method, $shares, $responsibleUserIds, $percentages);
 
-        return $this->withUploadedReceipt($receipt, fn (?string $receiptPath) => DB::transaction(function () use ($expense, $admin, $attributes, $shares, $percentages, $receiptPath) {
+        return $this->withUploadedReceipt($receipt, fn (?string $receiptPath) => DB::transaction(function () use ($expense, $admin, $attributes, $shares, $percentages, $responsible, $receiptPath) {
             // Lock the expense and its shares, then re-check: a housemate may
             // have submitted a payment since the policy check ran.
             $locked = $this->lockUnlockedExpense(
@@ -101,6 +103,8 @@ class ExpenseService
             $previousAmountSen = $locked->amount_sen;
             $previousMethod = $locked->split_method;
 
+            $this->assertSeriesMonthIsFree($locked, $attributes['year_month'] ?? $locked->year_month);
+
             if ($receiptPath !== null) {
                 // The old file goes only once the new path is committed.
                 $this->documents->deleteAfterCommit($locked->receipt_path);
@@ -109,7 +113,7 @@ class ExpenseService
 
             $locked->update($attributes);
             $locked->participants()->delete();
-            $this->syncParticipants($locked, $shares, $percentages);
+            $this->syncParticipants($locked, $shares, $percentages, $responsible);
 
             $locked->refresh();
             $this->audit->expenseUpdated($locked, $admin, $previousAmountSen, $previousMethod);
@@ -117,6 +121,48 @@ class ExpenseService
 
             return $locked;
         }));
+    }
+
+    /**
+     * Who was actually chosen to pay, as opposed to the admin row that only
+     * absorbs leftover sen. Recurring bills rebuild splits from this.
+     *
+     * @param  array<int, int>  $shares
+     * @param  list<int>  $responsibleUserIds
+     * @param  array<int, string>  $percentages
+     * @return list<int>
+     */
+    private function responsibleFor(SplitMethod $method, array $shares, array $responsibleUserIds, array $percentages): array
+    {
+        return match ($method) {
+            SplitMethod::Custom => array_map('intval', array_keys($shares)),
+            SplitMethod::Percentage => array_map('intval', array_keys($percentages)),
+            SplitMethod::Equal => array_map('intval', $responsibleUserIds),
+        };
+    }
+
+    /**
+     * A recurring series can hold only one bill per month.
+     */
+    private function assertSeriesMonthIsFree(Expense $expense, string $yearMonth): void
+    {
+        if ($yearMonth === $expense->year_month) {
+            return;
+        }
+
+        $seriesId = $expense->recurring_source_id ?? $expense->id;
+
+        $taken = Expense::withTrashed()
+            ->whereKeyNot($expense->id)
+            ->where('year_month', $yearMonth)
+            ->where(fn ($query) => $query->where('recurring_source_id', $seriesId)->orWhere('id', $seriesId))
+            ->exists();
+
+        if ($taken) {
+            throw ValidationException::withMessages([
+                'year_month' => 'This recurring bill already has an entry for that month.',
+            ]);
+        }
     }
 
     /**
@@ -404,8 +450,9 @@ class ExpenseService
     /**
      * @param  array<int, int>  $shares
      * @param  array<int, string>  $percentages
+     * @param  list<int>  $responsibleUserIds
      */
-    private function syncParticipants(Expense $expense, array $shares, array $percentages = []): void
+    private function syncParticipants(Expense $expense, array $shares, array $percentages, array $responsibleUserIds): void
     {
         $storedPercentages = [];
 
@@ -423,6 +470,7 @@ class ExpenseService
                 'user_id' => $userId,
                 'amount_sen' => $amountSen,
                 'percentage' => $storedPercentages[$userId] ?? null,
+                'remainder_only' => ! in_array((int) $userId, $responsibleUserIds, true),
                 'payment_status' => PaymentStatus::Unpaid,
             ]);
         }

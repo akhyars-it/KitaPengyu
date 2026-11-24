@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'verified_at',
     'payment_proof_path',
     'percentage',
+    'remainder_only',
 ])]
 class ExpenseParticipant extends Model
 {
@@ -31,6 +32,7 @@ class ExpenseParticipant extends Model
         return [
             'amount_sen' => 'integer',
             'percentage' => 'decimal:2',
+            'remainder_only' => 'boolean',
             'payment_status' => PaymentStatus::class,
             'paid_at' => 'datetime',
             'verified_at' => 'datetime',
