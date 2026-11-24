@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import ActionErrors from '@/Components/ActionErrors.vue';
 import ApplicationLogo from '@/Components/ApplicationLogo.vue';
 import Dropdown from '@/Components/Dropdown.vue';
 import DropdownLink from '@/Components/DropdownLink.vue';
@@ -319,6 +320,8 @@ const markAsRead = (id: string) => {
                     {{ status }}
                 </p>
             </div>
+
+            <ActionErrors />
 
             <main>
                 <slot />

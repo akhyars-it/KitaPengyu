@@ -6,8 +6,11 @@ import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextArea from '@/Components/TextArea.vue';
 import TextInput from '@/Components/TextInput.vue';
-import { Head, router, useForm } from '@inertiajs/vue3';
+import { useAction } from '@/lib/useAction';
+import { Head, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
+
+const action = useAction();
 
 const props = defineProps<{
     houseSettings: {
@@ -78,13 +81,19 @@ const copyCode = async () => {
                             {{ copied ? 'Copied!' : 'Copy house code' }}
                         </button>
                         <SecondaryButton
-                            @click="router.post(route('house.code.regenerate'))"
+                            :disabled="action.processing.value"
+                            @click="
+                                action.run('post', route('house.code.regenerate'), {
+                                    confirm: 'Generate a new house code? The current code will stop working.',
+                                })
+                            "
                         >
                             Regenerate
                         </SecondaryButton>
                         <SecondaryButton
                             v-if="houseSettings.house_code_enabled"
-                            @click="router.post(route('house.code.disable'))"
+                            :disabled="action.processing.value"
+                            @click="action.run('post', route('house.code.disable'))"
                         >
                             Disable
                         </SecondaryButton>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
-import { Head, router, useForm, usePage } from '@inertiajs/vue3';
+import { useAction } from '@/lib/useAction';
+import { Head, useForm, usePage } from '@inertiajs/vue3';
 
 type Deduction = {
     id: number;
@@ -61,12 +62,22 @@ const submitDeduction = (id: number) => {
     });
 };
 
-const refundDeposit = (id: number) => {
-    router.post(route('deposits.refund', id), {}, { preserveScroll: true });
+const action = useAction();
+
+const money = (sen: number) => `RM ${(sen / 100).toFixed(2)}`;
+
+const refundDeposit = (deposit: DepositRow) => {
+    action.run('post', route('deposits.refund', deposit.id), {
+        key: `refund-${deposit.id}`,
+        confirm: `Refund ${money(deposit.net_refundable_sen)} of ${deposit.user_name}'s ${deposit.name}? This closes the deposit and cannot be undone.`,
+    });
 };
 
-const forfeitDeposit = (id: number) => {
-    router.post(route('deposits.forfeit', id), {}, { preserveScroll: true });
+const forfeitDeposit = (deposit: DepositRow) => {
+    action.run('post', route('deposits.forfeit', deposit.id), {
+        key: `forfeit-${deposit.id}`,
+        confirm: `Forfeit ${deposit.user_name}'s ${deposit.name} (${money(deposit.net_refundable_sen)} kept)? This closes the deposit and cannot be undone.`,
+    });
 };
 </script>
 
@@ -259,17 +270,19 @@ const forfeitDeposit = (id: number) => {
                         <div class="flex shrink-0 items-center gap-2">
                             <button
                                 type="button"
-                                class="rounded-full bg-slate-100 px-3 py-1 text-slate-700"
-                                @click="refundDeposit(deposit.id)"
+                                class="rounded-full bg-slate-100 px-3 py-1 text-slate-700 disabled:opacity-50"
+                                :disabled="action.processing.value"
+                                @click="refundDeposit(deposit)"
                             >
-                                Refund
+                                {{ action.isPending(`refund-${deposit.id}`) ? 'Refunding…' : 'Refund' }}
                             </button>
                             <button
                                 type="button"
-                                class="rounded-full bg-rose-50 px-3 py-1 text-rose-700"
-                                @click="forfeitDeposit(deposit.id)"
+                                class="rounded-full bg-rose-50 px-3 py-1 text-rose-700 disabled:opacity-50"
+                                :disabled="action.processing.value"
+                                @click="forfeitDeposit(deposit)"
                             >
-                                Forfeit
+                                {{ action.isPending(`forfeit-${deposit.id}`) ? 'Forfeiting…' : 'Forfeit' }}
                             </button>
                         </div>
                     </div>

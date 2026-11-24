@@ -6,7 +6,8 @@ import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import { formatMonth, formatMyr } from '@/lib/money';
-import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import { useAction } from '@/lib/useAction';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 import { ref } from 'vue';
 
 type Participant = {
@@ -61,30 +62,27 @@ const openMarkPaid = (participant: Participant) => {
     showingMarkPaid.value = true;
 };
 
+const action = useAction();
+
 const submitMarkPaid = () => {
     if (!selectedParticipant.value) {
         return;
     }
 
-    router.post(
-        route('payments.mark-paid', selectedParticipant.value.id),
-        { payment_proof: paymentProof.value },
-        {
-            forceFormData: true,
-            onSuccess: () => {
-                showingMarkPaid.value = false;
-                paymentProof.value = null;
-            },
+    action.run('post', route('payments.mark-paid', selectedParticipant.value.id), {
+        data: { payment_proof: paymentProof.value },
+        forceFormData: true,
+        onSuccess: () => {
+            showingMarkPaid.value = false;
+            paymentProof.value = null;
         },
-    );
+    });
 };
 
 const destroyExpense = () => {
-    if (!confirm('Delete this expense?')) {
-        return;
-    }
-
-    router.delete(route('expenses.destroy', props.expense.id));
+    action.run('delete', route('expenses.destroy', props.expense.id), {
+        confirm: 'Delete this expense?',
+    });
 };
 </script>
 
@@ -126,6 +124,7 @@ const destroyExpense = () => {
                     </span>
                     <DangerButton
                         v-if="!expense.locked"
+                        :disabled="action.processing.value"
                         @click="destroyExpense"
                     >
                         Delete
@@ -222,9 +221,11 @@ const destroyExpense = () => {
                                 <button
                                     v-if="participant.can_confirm_or_reject"
                                     type="button"
-                                    class="inline-flex h-11 items-center rounded-2xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
+                                    class="inline-flex h-11 items-center rounded-2xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                                    :disabled="action.processing.value"
                                     @click="
-                                        router.post(
+                                        action.run(
+                                            'post',
                                             route('payments.confirm', participant.id),
                                         )
                                     "
@@ -234,9 +235,11 @@ const destroyExpense = () => {
                                 <button
                                     v-if="participant.can_confirm_or_reject"
                                     type="button"
-                                    class="inline-flex h-11 items-center rounded-2xl border border-rose-200 bg-white px-4 text-sm font-semibold text-rose-700 shadow-sm hover:bg-rose-50"
+                                    class="inline-flex h-11 items-center rounded-2xl border border-rose-200 bg-white px-4 text-sm font-semibold text-rose-700 shadow-sm hover:bg-rose-50 disabled:opacity-50"
+                                    :disabled="action.processing.value"
                                     @click="
-                                        router.post(
+                                        action.run(
+                                            'post',
                                             route('payments.reject', participant.id),
                                         )
                                     "
@@ -245,12 +248,17 @@ const destroyExpense = () => {
                                 </button>
                                 <SecondaryButton
                                     v-if="participant.can_mark_inactive_paid"
+                                    :disabled="action.processing.value"
                                     @click="
-                                        router.post(
+                                        action.run(
+                                            'post',
                                             route(
                                                 'payments.mark-inactive-paid',
                                                 participant.id,
                                             ),
+                                            {
+                                                confirm: `Record ${participant.name}'s share as paid? No payment is received in Rumah; this writes the share off.`,
+                                            },
                                         )
                                     "
                                 >
@@ -343,7 +351,7 @@ const destroyExpense = () => {
                 </div>
                 <div class="mt-6 flex justify-end gap-3">
                     <SecondaryButton @click="showingMarkPaid = false">Cancel</SecondaryButton>
-                    <PrimaryButton @click="submitMarkPaid">I have paid</PrimaryButton>
+                    <PrimaryButton :disabled="action.processing.value" @click="submitMarkPaid">I have paid</PrimaryButton>
                 </div>
             </div>
         </Modal>

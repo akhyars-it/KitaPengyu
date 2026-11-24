@@ -5,7 +5,8 @@ import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import { formatMyr } from '@/lib/money';
-import { Head, router, useForm, usePage } from '@inertiajs/vue3';
+import { useAction } from '@/lib/useAction';
+import { Head, useForm, usePage } from '@inertiajs/vue3';
 import { ref } from 'vue';
 
 type Member = {
@@ -52,6 +53,8 @@ const activeHousemates = props.members.filter(
     (member) => member.status === 'active' && member.role !== 'admin',
 );
 
+const action = useAction();
+
 const leaveHouse = () => {
     if (house?.is_admin && !props.can_leave_without_transfer) {
         alert('Transfer the House Admin role to another housemate before leaving.');
@@ -66,7 +69,7 @@ const leaveHouse = () => {
         return;
     }
 
-    router.post(route('house.leave'));
+    action.run('post', route('house.leave'));
 };
 
 const removeMember = (member: Member) => {
@@ -83,7 +86,7 @@ const removeMember = (member: Member) => {
         return;
     }
 
-    router.delete(route('housemates.destroy', member.id));
+    action.run('delete', route('housemates.destroy', member.id));
 };
 </script>
 
@@ -135,6 +138,7 @@ const removeMember = (member: Member) => {
                                         member.status === 'active' &&
                                         member.user_id !== currentUserId
                                     "
+                                    :disabled="action.processing.value"
                                     @click="removeMember(member)"
                                 >
                                     Remove
@@ -261,7 +265,7 @@ const removeMember = (member: Member) => {
                     <p class="mt-1 text-sm text-slate-600">
                         Historical payment records stay with the house.
                     </p>
-                    <SecondaryButton class="mt-4" @click="leaveHouse">
+                    <SecondaryButton class="mt-4" :disabled="action.processing.value" @click="leaveHouse">
                         Leave house
                     </SecondaryButton>
                 </section>
