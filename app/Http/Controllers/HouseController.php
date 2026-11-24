@@ -6,6 +6,7 @@ use App\Http\Requests\House\JoinHouseRequest;
 use App\Http\Requests\House\StoreHouseRequest;
 use App\Http\Requests\House\UpdateHouseSettingsRequest;
 use App\Models\House;
+use App\Services\AuditLogger;
 use App\Services\HouseCodeGenerator;
 use App\Services\HouseMembershipService;
 use Illuminate\Http\RedirectResponse;
@@ -67,7 +68,7 @@ class HouseController extends Controller
         return back()->with('status', 'House settings saved.');
     }
 
-    public function regenerateCode(Request $request, HouseCodeGenerator $codes): RedirectResponse
+    public function regenerateCode(Request $request, HouseCodeGenerator $codes, AuditLogger $audit): RedirectResponse
     {
         $house = $request->attributes->get('house');
         $this->authorize('update', $house);
@@ -76,16 +77,18 @@ class HouseController extends Controller
             'house_code' => $codes->unique(),
             'house_code_enabled' => true,
         ]);
+        $audit->houseCodeRegenerated($house, $request->user());
 
         return back()->with('status', 'A new house code was generated.');
     }
 
-    public function disableCode(Request $request): RedirectResponse
+    public function disableCode(Request $request, AuditLogger $audit): RedirectResponse
     {
         $house = $request->attributes->get('house');
         $this->authorize('update', $house);
 
         $house->update(['house_code_enabled' => false]);
+        $audit->houseCodeDisabled($house, $request->user());
 
         return back()->with('status', 'The house code is now disabled.');
     }

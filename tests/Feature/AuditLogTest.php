@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\Deposit;
 use App\Models\Expense;
 use App\Models\ExpenseParticipant;
+use App\Models\House;
+use App\Models\HouseMember;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\CreatesHouses;
@@ -137,5 +140,123 @@ class AuditLogTest extends TestCase
         ]);
 
         return Expense::query()->first();
+    }
+
+    public function test_writing_off_a_departed_housemates_share_is_audited(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+        $expense = Expense::factory()->create(['house_id' => $house->id, 'created_by' => $admin->id, 'amount_sen' => 4000]);
+        $share = ExpenseParticipant::factory()->create(['expense_id' => $expense->id, 'user_id' => $ali->id, 'amount_sen' => 4000]);
+        $this->actingAs($ali)->post(route('house.leave'));
+
+        $this->actingAs($admin)->post(route('payments.mark-inactive-paid', $share))->assertSessionHasNoErrors();
+
+        $log = AuditLog::query()->where('action', 'share_written_off')->sole();
+        $this->assertSame($admin->id, $log->user_id);
+        $this->assertSame($expense->id, $log->expense_id);
+        $this->assertTrue($log->subject->is($expense));
+        $this->assertSame($share->id, $log->properties['participant_id']);
+        $this->assertSame(4000, $log->properties['amount_sen']);
+        $this->assertStringContainsString('RM40.00', $log->description);
+        $this->assertStringContainsString('no payment received', $log->description);
+    }
+
+    public function test_every_deposit_action_is_audited(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+
+        $this->actingAs($admin)->post(route('deposits.store'), ['user_id' => $ali->id, 'name' => 'Room deposit', 'amount' => '500.00']);
+        $deposit = Deposit::query()->sole();
+        $this->actingAs($admin)->post(route('deposits.deductions.store', $deposit), ['amount' => '50.00', 'description' => 'Wall paint']);
+        $this->actingAs($admin)->post(route('deposits.refund', $deposit));
+
+        $other = Deposit::factory()->create(['house_id' => $house->id, 'user_id' => $ali->id, 'amount_sen' => 10000]);
+        $this->actingAs($admin)->post(route('deposits.forfeit', $other));
+
+        $logs = AuditLog::query()->where('subject_type', 'deposit')->orderBy('id')->get();
+
+        $this->assertSame(
+            ['deposit_recorded', 'deposit_deducted', 'deposit_refunded', 'deposit_forfeited'],
+            $logs->pluck('action')->all(),
+        );
+        $this->assertTrue($logs->every(fn (AuditLog $log) => $log->user_id === $admin->id && $log->house_id === $house->id));
+        $this->assertTrue($logs[0]->subject->is($deposit));
+        $this->assertSame(50000, $logs[0]->properties['amount_sen']);
+        $this->assertSame(5000, $logs[1]->properties['amount_sen']);
+        $this->assertSame(45000, $logs[1]->properties['net_refundable_sen']);
+        $this->assertStringContainsString('Wall paint', $logs[1]->description);
+        $this->assertSame(45000, $logs[2]->properties['net_refundable_sen']);
+        $this->assertStringContainsString('refunded RM450.00', $logs[2]->description);
+        $this->assertTrue($logs[3]->subject->is($other));
+    }
+
+    public function test_membership_and_house_code_events_are_audited(): void
+    {
+        $owner = User::factory()->create();
+        $this->actingAs($owner)->post(route('houses.store'), ['name' => 'Rumah Kita'])->assertRedirect();
+        $house = House::query()->sole();
+
+        $ali = User::factory()->create();
+        $bala = User::factory()->create();
+        $this->actingAs($ali)->post(route('houses.join'), ['house_code' => $house->house_code]);
+        $this->actingAs($bala)->post(route('houses.join'), ['house_code' => $house->house_code]);
+
+        $aliMember = HouseMember::query()->where('user_id', $ali->id)->sole();
+        $baliMember = HouseMember::query()->where('user_id', $bala->id)->sole();
+
+        $this->actingAs($owner->fresh())->delete(route('housemates.destroy', $baliMember))->assertSessionHasNoErrors();
+        $this->actingAs($bala->fresh())->post(route('houses.join'), ['house_code' => $house->house_code]);
+        $this->actingAs($owner->fresh())->post(route('house.code.regenerate'));
+        $this->actingAs($owner->fresh())->post(route('house.code.disable'));
+        $this->actingAs($owner->fresh())->post(route('house.transfer-admin'), ['member_id' => $aliMember->id])->assertSessionHasNoErrors();
+        $this->actingAs($owner->fresh())->post(route('house.leave'));
+
+        $actions = AuditLog::query()->where('house_id', $house->id)->orderBy('id')->get()
+            ->map(fn (AuditLog $log) => [$log->action, $log->user_id])
+            ->all();
+
+        $this->assertSame([
+            ['house_created', $owner->id],
+            ['member_joined', $ali->id],
+            ['member_joined', $bala->id],
+            ['member_removed', $owner->id],
+            ['member_joined', $bala->id],
+            ['house_code_regenerated', $owner->id],
+            ['house_code_disabled', $owner->id],
+            ['admin_transferred', $owner->id],
+            ['member_left', $owner->id],
+        ], $actions);
+
+        $rejoin = AuditLog::query()->where('action', 'member_joined')->where('user_id', $bala->id)->latest('id')->first();
+        $this->assertTrue($rejoin->properties['rejoined']);
+        $this->assertTrue(AuditLog::query()->where('action', 'admin_transferred')->sole()->subject->is($aliMember));
+    }
+
+    public function test_the_last_member_leaving_records_that_the_house_was_archived(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+
+        $this->actingAs($admin)->post(route('house.leave'));
+
+        $log = AuditLog::query()->where('action', 'member_left')->sole();
+        $this->assertTrue($log->properties['archived_house']);
+        $this->assertStringContainsString('archived', $log->description);
+    }
+
+    public function test_expense_logs_carry_the_expense_as_subject(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+
+        $this->actingAs($admin)->post(route('expenses.store'), [
+            'name' => 'Water', 'category' => 'Water', 'amount' => '10.00', 'year_month' => '2026-09',
+            'split_method' => 'equal', 'responsible_user_ids' => [$admin->id],
+        ]);
+
+        $log = AuditLog::query()->where('action', 'expense_created')->sole();
+        $this->assertSame('expense', $log->subject_type);
+        $this->assertTrue($log->subject->is(Expense::query()->sole()));
+        $this->assertSame(1000, $log->properties['amount_sen']);
     }
 }

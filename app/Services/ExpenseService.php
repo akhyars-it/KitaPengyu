@@ -340,6 +340,7 @@ class ExpenseService
                 'verified_by' => $admin->id,
                 'verified_at' => now(),
             ]);
+            $this->audit->shareWrittenOff($locked, $admin);
             $participant->setRawAttributes($locked->getAttributes(), true);
         });
     }

@@ -79,7 +79,7 @@ class HouseMemberController extends Controller
         $house = $request->attributes->get('house');
         $this->authorize('manageMembers', $house);
 
-        $memberships->remove($member, $house);
+        $memberships->remove($member, $house, $request->user());
 
         return back()->with('status', 'Housemate removed. Historical payment records were kept.');
     }

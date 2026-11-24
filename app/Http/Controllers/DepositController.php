@@ -8,6 +8,7 @@ use App\Http\Requests\Deposit\StoreDepositRequest;
 use App\Models\Deposit;
 use App\Models\House;
 use App\Models\HouseMember;
+use App\Services\AuditLogger;
 use App\Support\Money;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
@@ -20,6 +21,8 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class DepositController extends Controller
 {
+    public function __construct(private AuditLogger $audit) {}
+
     public function index(Request $request): Response
     {
         /** @var House $house */
@@ -75,13 +78,17 @@ class DepositController extends Controller
             ]);
         }
 
-        Deposit::query()->create([
-            'house_id' => $house->id,
-            'user_id' => $request->integer('user_id'),
-            'name' => $request->validated('name') ?: 'Security deposit',
-            'amount_sen' => $amountSen,
-            'status' => DepositStatus::Held,
-        ]);
+        DB::transaction(function () use ($house, $request, $amountSen): void {
+            $deposit = Deposit::query()->create([
+                'house_id' => $house->id,
+                'user_id' => $request->integer('user_id'),
+                'name' => $request->validated('name') ?: 'Security deposit',
+                'amount_sen' => $amountSen,
+                'status' => DepositStatus::Held,
+            ]);
+
+            $this->audit->depositRecorded($deposit, $request->user());
+        });
 
         return back()->with('status', 'Deposit recorded as held.');
     }
@@ -115,10 +122,12 @@ class DepositController extends Controller
                 ]);
             }
 
-            $locked->deductions()->create([
+            $deduction = $locked->deductions()->create([
                 'amount_sen' => $amountSen,
                 'description' => $request->string('description')->toString(),
             ]);
+
+            $this->audit->depositDeducted($locked, $deduction, $request->user());
         });
 
         return back()->with('status', 'Deduction recorded.');
@@ -163,7 +172,7 @@ class DepositController extends Controller
         $this->assertHouseDeposit($request, $deposit);
         abort_unless($request->attributes->get('membership')->isAdmin(), 403);
 
-        DB::transaction(function () use ($deposit, $status): void {
+        DB::transaction(function () use ($deposit, $status, $request): void {
             $locked = Deposit::query()->whereKey($deposit->id)->lockForUpdate()->firstOrFail();
 
             if (! $locked->isHeld()) {
@@ -173,6 +182,7 @@ class DepositController extends Controller
             }
 
             $locked->update(['status' => $status]);
+            $this->audit->depositClosed($locked, $request->user());
         });
     }
 

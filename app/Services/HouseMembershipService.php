@@ -13,7 +13,10 @@ use Illuminate\Validation\ValidationException;
 
 class HouseMembershipService
 {
-    public function __construct(private HouseCodeGenerator $codes) {}
+    public function __construct(
+        private HouseCodeGenerator $codes,
+        private AuditLogger $audit,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $attributes
@@ -37,6 +40,8 @@ class HouseMembershipService
                 'status' => MemberStatus::Active,
                 'joined_at' => now(),
             ]);
+
+            $this->audit->houseCreated($house, $user);
 
             return $house;
         });
@@ -66,6 +71,7 @@ class HouseMembershipService
                 ->first();
 
             if ($existing) {
+                $member = $existing;
                 $existing->update([
                     'role' => MemberRole::Housemate,
                     'status' => MemberStatus::Active,
@@ -73,7 +79,7 @@ class HouseMembershipService
                     'left_at' => null,
                 ]);
             } else {
-                HouseMember::query()->create([
+                $member = HouseMember::query()->create([
                     'house_id' => $house->id,
                     'user_id' => $user->id,
                     'role' => MemberRole::Housemate,
@@ -81,6 +87,8 @@ class HouseMembershipService
                     'joined_at' => now(),
                 ]);
             }
+
+            $this->audit->memberJoined($member, $user, $existing !== null);
 
             return $house;
         });
@@ -90,7 +98,7 @@ class HouseMembershipService
     {
         $membership = $this->activeMembershipOrFail($user, $house);
 
-        DB::transaction(function () use ($membership, $house) {
+        DB::transaction(function () use ($membership, $house, $user) {
             $activeCount = $house->activeMembers()->lockForUpdate()->count();
 
             if ($membership->isAdmin() && $activeCount > 1) {
@@ -110,10 +118,12 @@ class HouseMembershipService
                     'house_code_enabled' => false,
                 ]);
             }
+
+            $this->audit->memberLeft($membership, $user, $activeCount === 1);
         });
     }
 
-    public function remove(HouseMember $member, House $house): void
+    public function remove(HouseMember $member, House $house, User $admin): void
     {
         if ($member->house_id !== $house->id || ! $member->isActive()) {
             abort(404);
@@ -125,10 +135,14 @@ class HouseMembershipService
             ]);
         }
 
-        $member->update([
-            'status' => MemberStatus::Left,
-            'left_at' => now(),
-        ]);
+        DB::transaction(function () use ($member, $admin): void {
+            $member->update([
+                'status' => MemberStatus::Left,
+                'left_at' => now(),
+            ]);
+
+            $this->audit->memberRemoved($member, $admin);
+        });
     }
 
     public function transferAdmin(House $house, HouseMember $from, HouseMember $to): void
@@ -146,6 +160,7 @@ class HouseMembershipService
         DB::transaction(function () use ($from, $to) {
             $from->update(['role' => MemberRole::Housemate]);
             $to->update(['role' => MemberRole::Admin]);
+            $this->audit->adminTransferred($from, $to, $from->user);
         });
     }
 
