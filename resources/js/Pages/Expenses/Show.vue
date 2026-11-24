@@ -20,7 +20,7 @@ type Participant = {
     can_mark_paid: boolean;
     can_confirm_or_reject: boolean;
     can_mark_inactive_paid: boolean;
-    payment_proof_path: string | null;
+    has_payment_proof: boolean;
     payment_proof_url: string | null;
 };
 
@@ -45,7 +45,6 @@ const props = defineProps<{
         split_method: string;
         locked: boolean;
         payment_instructions: string | null;
-        receipt_path: string | null;
         receipt_url: string | null;
         audit_logs: AuditLog[];
         participants: Participant[];
@@ -214,6 +213,12 @@ const destroyExpense = () => {
                                 >
                                     View payment proof
                                 </a>
+                                <span
+                                    v-else-if="participant.has_payment_proof"
+                                    class="text-xs text-slate-500"
+                                >
+                                    Proof attached (visible to the House Admin)
+                                </span>
                                 <button
                                     v-if="participant.can_confirm_or_reject"
                                     type="button"

@@ -23,7 +23,6 @@ type ExpenseForm = {
     responsible_user_ids: number[];
     custom_amounts: Record<number, string>;
     percentages?: Record<number, string>;
-    receipt_path?: string | null;
     receipt_url?: string | null;
     is_recurring?: boolean;
     recurrence_day_of_month?: number | null;

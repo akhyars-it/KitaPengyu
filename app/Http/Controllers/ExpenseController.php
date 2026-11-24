@@ -89,7 +89,6 @@ class ExpenseController extends Controller
                     fn ($participant) => $participant->payment_status !== PaymentStatus::Unpaid
                 ),
                 'payment_instructions' => $house->payment_instructions,
-                'receipt_path' => $expense->receipt_path,
                 'receipt_url' => $this->documents->temporaryUrl($expense->receipt_path),
                 'audit_logs' => $this->auditLogPayload($expense),
                 'participants' => $expense->participants->map(function ($participant) use ($request, $membership, $membersByUserId) {
@@ -110,8 +109,12 @@ class ExpenseController extends Controller
                         'can_mark_inactive_paid' => $membership->isAdmin()
                             && ($member === null || ! $member->isActive())
                             && $participant->payment_status === PaymentStatus::Unpaid,
-                        'payment_proof_path' => $participant->payment_proof_path,
-                        'payment_proof_url' => $this->documents->temporaryUrl($participant->payment_proof_path),
+                        // Bank-transfer proofs are personal: only the payer
+                        // and the House Admin may open them.
+                        'has_payment_proof' => $participant->payment_proof_path !== null,
+                        'payment_proof_url' => $participant->user_id === $request->user()->id || $membership->isAdmin()
+                            ? $this->documents->temporaryUrl($participant->payment_proof_path)
+                            : null,
                     ];
                 })->values(),
             ],
@@ -143,7 +146,6 @@ class ExpenseController extends Controller
                     ->filter(fn ($participant) => $participant->percentage !== null)
                     ->mapWithKeys(fn ($participant) => [$participant->user_id => (string) $participant->percentage])
                     ->all(),
-                'receipt_path' => $expense->receipt_path,
                 'receipt_url' => $this->documents->temporaryUrl($expense->receipt_path),
                 'audit_logs' => $this->auditLogPayload($expense),
                 'is_recurring' => $expense->is_recurring,

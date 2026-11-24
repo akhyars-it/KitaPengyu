@@ -23,7 +23,6 @@ const props = defineProps<{
         month: string;
         amount_sen: number;
         status: string;
-        payment_proof_path: string | null;
         payment_proof_url: string | null;
     }>;
 }>();

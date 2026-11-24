@@ -195,9 +195,7 @@ class DocumentUploadTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('Expenses/Show')
-                ->where('expense.receipt_path', $expense->fresh()->receipt_path)
                 ->has('expense.receipt_url')
-                ->where('expense.participants.0.payment_proof_path', $participant->fresh()->payment_proof_path)
                 ->has('expense.participants.0.payment_proof_url')
             );
     }
@@ -369,5 +367,50 @@ class DocumentUploadTest extends TestCase
             'year_month' => '2026-10',
             'split_method' => 'equal',
         ];
+    }
+
+    public function test_payment_proofs_are_only_visible_to_their_owner_and_the_admin(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $ali = $this->addHousemate($house);
+        $bala = $this->addHousemate($house);
+        $expense = Expense::factory()->create(['house_id' => $house->id, 'created_by' => $admin->id, 'amount_sen' => 2000]);
+        $aliShare = ExpenseParticipant::factory()->create(['expense_id' => $expense->id, 'user_id' => $ali->id, 'amount_sen' => 1000]);
+        ExpenseParticipant::factory()->create(['expense_id' => $expense->id, 'user_id' => $bala->id, 'amount_sen' => 1000]);
+
+        $this->actingAs($ali)->post(route('payments.mark-paid', $aliShare), [
+            'payment_proof' => UploadedFile::fake()->image('transfer.jpg'),
+        ])->assertSessionHasNoErrors();
+
+        $proofFor = fn (User $viewer) => collect(
+            $this->actingAs($viewer)->get(route('expenses.show', $expense))->viewData('page')['props']['expense']['participants'],
+        )->firstWhere('user_id', $ali->id);
+
+        $this->assertNotNull($proofFor($ali)['payment_proof_url']);
+        $this->assertNotNull($proofFor($admin)['payment_proof_url']);
+
+        $asBala = $proofFor($bala);
+        $this->assertNull($asBala['payment_proof_url']);
+        $this->assertTrue($asBala['has_payment_proof']);
+    }
+
+    public function test_raw_storage_paths_are_never_sent_to_the_client(): void
+    {
+        [$admin, $house] = $this->createHouseWithAdmin();
+        $expense = Expense::factory()->create([
+            'house_id' => $house->id, 'created_by' => $admin->id, 'receipt_path' => 'receipts/secret-receipt.jpg',
+        ]);
+        ExpenseParticipant::factory()->create([
+            'expense_id' => $expense->id, 'user_id' => $admin->id, 'payment_proof_path' => 'proofs/secret-proof.jpg',
+        ]);
+
+        foreach ([route('expenses.show', $expense), route('expenses.edit', $expense), route('payments.index')] as $url) {
+            $props = json_encode($this->actingAs($admin)->get($url)->assertOk()->viewData('page')['props']);
+
+            $this->assertStringNotContainsString('payment_proof_path', $props, $url);
+            $this->assertStringNotContainsString('receipt_path', $props, $url);
+            $this->assertStringNotContainsString('"proofs\/secret-proof.jpg"', $props, $url);
+            $this->assertStringNotContainsString('"receipts\/secret-receipt.jpg"', $props, $url);
+        }
     }
 }
