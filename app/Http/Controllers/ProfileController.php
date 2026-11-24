@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ProfileUpdateRequest;
 use App\Notifications\VerifyNewEmailNotification;
 use App\Support\Avatars;
+use App\Support\PasswordlessConfirmation;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -28,6 +29,9 @@ class ProfileController extends Controller
             'mustVerifyEmail' => $user instanceof MustVerifyEmail,
             'status' => session('status'),
             'pendingEmail' => $user->pending_email,
+            'hasPassword' => ! PasswordlessConfirmation::isPasswordless($user),
+            'canConfirmWithGoogle' => $user->google_id !== null,
+            'recentlyConfirmed' => PasswordlessConfirmation::recentlyConfirmed($request),
             'profilePictureUrl' => app(Avatars::class)->url($user),
             'tenant' => $membership && ! $membership->house->isArchived()
                 ? [
@@ -86,11 +90,19 @@ class ProfileController extends Controller
      */
     public function destroy(Request $request): RedirectResponse
     {
-        $request->validate([
-            'password' => ['required', 'current_password'],
-        ]);
-
         $user = $request->user();
+
+        if (PasswordlessConfirmation::isPasswordless($user)) {
+            if (! PasswordlessConfirmation::recentlyConfirmed($request)) {
+                return back()->withErrors([
+                    'password' => 'Confirm with Google before deleting your account.',
+                ]);
+            }
+        } else {
+            $request->validate([
+                'password' => ['required', 'current_password'],
+            ]);
+        }
 
         if ($user->activeMembership) {
             return back()->withErrors([

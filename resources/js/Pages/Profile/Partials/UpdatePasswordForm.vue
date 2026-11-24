@@ -3,8 +3,20 @@ import InputError from '@/Components/InputError.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
-import { useForm } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { useForm, usePage } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+
+const props = defineProps<{
+    hasPassword: boolean;
+    canConfirmWithGoogle: boolean;
+    recentlyConfirmed: boolean;
+}>();
+
+// A Google-only account sets its first password after re-confirming with Google.
+const needsGoogleConfirmation = computed(() => !props.hasPassword && !props.recentlyConfirmed);
+const googleError = computed(
+    () => (usePage().props.errors as Record<string, string>).google_confirmation,
+);
 
 const passwordInput = ref<HTMLInputElement | null>(null);
 const currentPasswordInput = ref<HTMLInputElement | null>(null);
@@ -39,17 +51,37 @@ const updatePassword = () => {
     <section>
         <header>
             <h2 class="text-lg font-medium text-gray-900">
-                Update Password
+                {{ hasPassword ? 'Update Password' : 'Set a Password' }}
             </h2>
 
             <p class="mt-1 text-sm text-gray-600">
-                Ensure your account is using a long, random password to stay
-                secure.
+                <template v-if="hasPassword">
+                    Ensure your account is using a long, random password to stay
+                    secure.
+                </template>
+                <template v-else>
+                    You sign in with Google. Add a password to also sign in
+                    with your email.
+                </template>
             </p>
         </header>
 
-        <form @submit.prevent="updatePassword" class="mt-6 space-y-6">
-            <div>
+        <div v-if="needsGoogleConfirmation" class="mt-6 space-y-2">
+            <a
+                v-if="canConfirmWithGoogle"
+                :href="route('auth.google.confirm')"
+                class="inline-flex h-11 items-center rounded-2xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800"
+            >
+                Confirm with Google to continue
+            </a>
+            <p v-else class="text-sm text-gray-600">
+                Use "Forgot your password?" on the login page to set one by email.
+            </p>
+            <InputError :message="googleError" class="mt-2" />
+        </div>
+
+        <form v-else @submit.prevent="updatePassword" class="mt-6 space-y-6">
+            <div v-if="hasPassword">
                 <InputLabel for="current_password" value="Current Password" />
 
                 <TextInput

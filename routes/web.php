@@ -24,8 +24,12 @@ Route::get('/', function () {
 
 Route::middleware('guest')->group(function () {
     Route::get('/auth/google', [GoogleAuthController::class, 'redirect'])->name('auth.google');
-    Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->name('auth.google.callback');
 });
+
+// Serves both sign-in (guests) and re-authentication (signed-in, Google-only
+// users confirming a sensitive action), so Google needs one redirect URI.
+Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->name('auth.google.callback');
+Route::get('/auth/google/confirm', [GoogleAuthController::class, 'confirm'])->middleware('auth')->name('auth.google.confirm');
 
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

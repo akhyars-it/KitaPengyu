@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\PasswordlessConfirmation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -23,8 +24,25 @@ class GoogleAuthController extends Controller
         return Socialite::driver('google')->redirect();
     }
 
+    /**
+     * Re-authenticate a signed-in, Google-only user before a sensitive
+     * action. Uses the same callback URL as sign-in.
+     */
+    public function confirm(Request $request): SymfonyRedirect
+    {
+        abort_if($request->user()->google_id === null, 404);
+
+        $request->session()->put(PasswordlessConfirmation::INTENT_KEY, true);
+
+        return Socialite::driver('google')->redirect();
+    }
+
     public function callback(Request $request): RedirectResponse
     {
+        if ($request->user() !== null) {
+            return $this->confirmCallback($request);
+        }
+
         try {
             $googleUser = Socialite::driver('google')->user();
         } catch (Throwable $exception) {
@@ -46,6 +64,33 @@ class GoogleAuthController extends Controller
         $request->session()->regenerate();
 
         return redirect()->intended(route('dashboard', absolute: false));
+    }
+
+    private function confirmCallback(Request $request): RedirectResponse
+    {
+        if (! $request->session()->pull(PasswordlessConfirmation::INTENT_KEY, false)) {
+            return redirect()->route('dashboard');
+        }
+
+        try {
+            $googleUser = Socialite::driver('google')->user();
+        } catch (Throwable) {
+            return $this->confirmFailed('Google confirmation was cancelled or expired. Please try again.');
+        }
+
+        if ($googleUser->getId() !== $request->user()->google_id || ! $this->googleVerifiedEmail($googleUser)) {
+            return $this->confirmFailed('Please confirm with the Google account linked to Rumah.');
+        }
+
+        PasswordlessConfirmation::markConfirmed($request);
+
+        return redirect()->intended(route('profile.edit', absolute: false))
+            ->with('status', 'google-confirmed');
+    }
+
+    private function confirmFailed(string $message): RedirectResponse
+    {
+        return redirect()->route('profile.edit')->withErrors(['google_confirmation' => $message]);
     }
 
     private function resolveUser(SocialiteUser $googleUser, string $email): User

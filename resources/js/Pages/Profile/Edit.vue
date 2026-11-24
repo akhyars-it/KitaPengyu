@@ -15,6 +15,9 @@ const props = defineProps<{
     mustVerifyEmail?: boolean;
     status?: string;
     pendingEmail?: string | null;
+    hasPassword: boolean;
+    canConfirmWithGoogle: boolean;
+    recentlyConfirmed: boolean;
     profilePictureUrl?: string | null;
     tenant?: {
         name: string;
@@ -173,13 +176,23 @@ const displayDate = (value: string | null | undefined): string => {
                 <div
                     class="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm sm:p-8"
                 >
-                    <UpdatePasswordForm class="max-w-xl" />
+                    <UpdatePasswordForm
+                        class="max-w-xl"
+                        :has-password="hasPassword"
+                        :can-confirm-with-google="canConfirmWithGoogle"
+                        :recently-confirmed="recentlyConfirmed"
+                    />
                 </div>
 
                 <div
                     class="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm sm:p-8"
                 >
-                    <DeleteUserForm class="max-w-xl" />
+                    <DeleteUserForm
+                        class="max-w-xl"
+                        :has-password="hasPassword"
+                        :can-confirm-with-google="canConfirmWithGoogle"
+                        :recently-confirmed="recentlyConfirmed"
+                    />
                 </div>
             </div>
         </div>

@@ -5,8 +5,19 @@ import InputLabel from '@/Components/InputLabel.vue';
 import Modal from '@/Components/Modal.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
-import { useForm } from '@inertiajs/vue3';
-import { nextTick, ref } from 'vue';
+import { useForm, usePage } from '@inertiajs/vue3';
+import { computed, nextTick, ref } from 'vue';
+
+const props = defineProps<{
+    hasPassword: boolean;
+    canConfirmWithGoogle: boolean;
+    recentlyConfirmed: boolean;
+}>();
+
+const needsGoogleConfirmation = computed(() => !props.hasPassword && !props.recentlyConfirmed);
+const googleError = computed(
+    () => (usePage().props.errors as Record<string, string>).google_confirmation,
+);
 
 const confirmingUserDeletion = ref(false);
 const passwordInput = ref<HTMLInputElement | null>(null);
@@ -66,11 +77,28 @@ const closeModal = () => {
 
                 <p class="mt-1 text-sm text-gray-600">
                     Once your account is deleted, all of its resources and data
-                    will be permanently deleted. Please enter your password to
-                    confirm you would like to permanently delete your account.
+                    will be permanently deleted.
+                    <template v-if="hasPassword">
+                        Please enter your password to confirm you would like to
+                        permanently delete your account.
+                    </template>
+                    <template v-else>
+                        Confirm with Google first, then delete.
+                    </template>
                 </p>
 
-                <div class="mt-6">
+                <div v-if="needsGoogleConfirmation" class="mt-6">
+                    <a
+                        v-if="canConfirmWithGoogle"
+                        :href="route('auth.google.confirm')"
+                        class="inline-flex h-11 items-center rounded-2xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800"
+                    >
+                        Confirm with Google
+                    </a>
+                    <InputError :message="googleError || form.errors.password" class="mt-2" />
+                </div>
+
+                <div v-else-if="hasPassword" class="mt-6">
                     <InputLabel
                         for="password"
                         value="Password"
@@ -90,12 +118,19 @@ const closeModal = () => {
                     <InputError :message="form.errors.password" class="mt-2" />
                 </div>
 
+                <InputError
+                    v-if="!hasPassword && !needsGoogleConfirmation"
+                    :message="form.errors.password"
+                    class="mt-6"
+                />
+
                 <div class="mt-6 flex justify-end">
                     <SecondaryButton @click="closeModal">
                         Cancel
                     </SecondaryButton>
 
                     <DangerButton
+                        v-if="!needsGoogleConfirmation"
                         class="ms-3"
                         :class="{ 'opacity-25': form.processing }"
                         :disabled="form.processing"
