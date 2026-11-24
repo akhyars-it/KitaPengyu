@@ -14,9 +14,25 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
+/**
+ * @property int $id
+ * @property string $name
+ * @property string $email
+ * @property string|null $pending_email
+ * @property Carbon|null $email_verified_at
+ * @property string|null $password
+ * @property string|null $remember_token
+ * @property string|null $google_id
+ * @property string|null $avatar
+ * @property string|null $profile_picture
+ * @property Carbon|null $deleted_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ */
 #[Fillable(['name', 'email', 'password', 'profile_picture', 'google_id', 'avatar'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
@@ -44,31 +60,49 @@ class User extends Authenticatable implements MustVerifyEmail
         ];
     }
 
+    /**
+     * @return HasMany<HouseMember, $this>
+     */
     public function houseMemberships(): HasMany
     {
         return $this->hasMany(HouseMember::class);
     }
 
+    /**
+     * @return HasOne<HouseMember, $this>
+     */
     public function activeMembership(): HasOne
     {
         return $this->hasOne(HouseMember::class)->where('status', MemberStatus::Active);
     }
 
+    /**
+     * @return HasMany<ExpenseParticipant, $this>
+     */
     public function expenseParticipations(): HasMany
     {
         return $this->hasMany(ExpenseParticipant::class);
     }
 
+    /**
+     * @return HasMany<AuditLog, $this>
+     */
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class);
     }
 
+    /**
+     * @return HasMany<Deposit, $this>
+     */
     public function deposits(): HasMany
     {
         return $this->hasMany(Deposit::class);
     }
 
+    /**
+     * @return HasMany<Payment, $this>
+     */
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);

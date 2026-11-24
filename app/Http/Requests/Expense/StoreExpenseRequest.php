@@ -11,6 +11,7 @@ use App\Support\ExpenseCategories;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 use InvalidArgumentException;
 
 class StoreExpenseRequest extends FormRequest
@@ -74,9 +75,9 @@ class StoreExpenseRequest extends FormRequest
         $this->merge(['percentages' => $normalized]);
     }
 
-    public function withValidator($validator): void
+    public function withValidator(Validator $validator): void
     {
-        $validator->after(function ($validator): void {
+        $validator->after(function (Validator $validator): void {
             if ($this->input('split_method') === SplitMethod::Custom->value) {
                 $this->validateCustomAmountKeys($validator);
 
@@ -121,7 +122,7 @@ class StoreExpenseRequest extends FormRequest
      * Custom amounts may only be given to the housemates selected as
      * responsible, so an admin cannot bill (or look up) anyone else.
      */
-    private function validateCustomAmountKeys($validator): void
+    private function validateCustomAmountKeys(Validator $validator): void
     {
         $customAmounts = $this->input('custom_amounts', []);
 

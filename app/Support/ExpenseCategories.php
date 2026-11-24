@@ -40,6 +40,6 @@ final class ExpenseCategories
      */
     public static function all(): array
     {
-        return array_values(array_merge(...array_values(self::GROUPS)));
+        return array_merge(...array_values(self::GROUPS));
     }
 }

@@ -9,7 +9,23 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property int $expense_id
+ * @property int $user_id
+ * @property int $amount_sen
+ * @property PaymentStatus $payment_status
+ * @property Carbon|null $paid_at
+ * @property int|null $verified_by
+ * @property Carbon|null $verified_at
+ * @property string|null $payment_proof_path
+ * @property string|null $percentage
+ * @property bool $remainder_only
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ */
 #[Fillable([
     'expense_id',
     'user_id',
@@ -39,21 +55,33 @@ class ExpenseParticipant extends Model
         ];
     }
 
+    /**
+     * @return BelongsTo<Expense, $this>
+     */
     public function expense(): BelongsTo
     {
         return $this->belongsTo(Expense::class);
     }
 
+    /**
+     * @return BelongsTo<User, $this>
+     */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
     }
 
+    /**
+     * @return BelongsTo<User, $this>
+     */
     public function verifier(): BelongsTo
     {
         return $this->belongsTo(User::class, 'verified_by');
     }
 
+    /**
+     * @return HasOne<PaymentAllocation, $this>
+     */
     public function paymentAllocation(): HasOne
     {
         return $this->hasOne(PaymentAllocation::class);

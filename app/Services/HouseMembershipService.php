@@ -101,7 +101,8 @@ class HouseMembershipService
         DB::transaction(function () use ($membership, $house, $user) {
             // Lock the active rows, then count them in PHP: PostgreSQL rejects
             // FOR UPDATE on an aggregate such as COUNT(*).
-            $activeCount = $house->activeMembers()->lockForUpdate()->get(['id'])->count();
+            $lockedActiveIds = $house->activeMembers()->lockForUpdate()->pluck('id');
+            $activeCount = $lockedActiveIds->count();
 
             if ($membership->isAdmin() && $activeCount > 1) {
                 throw ValidationException::withMessages([

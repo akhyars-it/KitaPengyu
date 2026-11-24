@@ -9,7 +9,23 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property int $house_id
+ * @property int $user_id
+ * @property MemberRole $role
+ * @property MemberStatus $status
+ * @property Carbon $joined_at
+ * @property Carbon|null $left_at
+ * @property string|null $room_type
+ * @property Carbon|null $residence_start_date
+ * @property Carbon|null $contract_end_date
+ * @property string|null $parking_lot_number
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ */
 #[Fillable([
     'house_id',
     'user_id',
@@ -39,11 +55,17 @@ class HouseMember extends Model
         ];
     }
 
+    /**
+     * @return BelongsTo<House, $this>
+     */
     public function house(): BelongsTo
     {
         return $this->belongsTo(House::class);
     }
 
+    /**
+     * @return BelongsTo<User, $this>
+     */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

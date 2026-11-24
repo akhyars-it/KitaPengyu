@@ -221,7 +221,7 @@ class ExpenseController extends Controller
                 'id' => $log->id,
                 'action' => $log->action,
                 'description' => $log->description,
-                'user_name' => $log->user?->name ?? 'Rumah (automatic)',
+                'user_name' => $log->user_id === null ? 'Rumah (automatic)' : $log->user->name,
                 'created_at' => $log->created_at?->toIso8601String(),
             ])
             ->values()

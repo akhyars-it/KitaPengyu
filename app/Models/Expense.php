@@ -11,7 +11,28 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property int $house_id
+ * @property string $name
+ * @property string $category
+ * @property int $amount_sen
+ * @property string $year_month
+ * @property string|null $description
+ * @property Carbon|null $due_date
+ * @property string|null $notes
+ * @property SplitMethod $split_method
+ * @property int $created_by
+ * @property string|null $receipt_path
+ * @property bool $is_recurring
+ * @property int|null $recurrence_day_of_month
+ * @property int|null $recurring_source_id
+ * @property Carbon|null $deleted_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ */
 #[Fillable([
     'house_id',
     'name',
@@ -42,16 +63,25 @@ class Expense extends Model
         ];
     }
 
+    /**
+     * @return BelongsTo<House, $this>
+     */
     public function house(): BelongsTo
     {
         return $this->belongsTo(House::class);
     }
 
+    /**
+     * @return BelongsTo<User, $this>
+     */
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    /**
+     * @return HasMany<ExpenseParticipant, $this>
+     */
     public function participants(): HasMany
     {
         return $this->hasMany(ExpenseParticipant::class);
@@ -59,12 +89,17 @@ class Expense extends Model
 
     /**
      * The first bill of the recurring series this bill was generated from.
+     *
+     * @return BelongsTo<Expense, $this>
      */
     public function recurringSource(): BelongsTo
     {
         return $this->belongsTo(Expense::class, 'recurring_source_id');
     }
 
+    /**
+     * @return HasMany<AuditLog, $this>
+     */
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class);

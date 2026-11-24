@@ -47,7 +47,7 @@ class HouseMemberController extends Controller
                     'profile_picture_url' => $avatars->url($member->user),
                     'role' => $member->role->value,
                     'status' => $member->status->value,
-                    'joined_at' => $member->joined_at?->toDateString(),
+                    'joined_at' => $member->joined_at->toDateString(),
                     'outstanding_sen' => (int) $outstanding,
                     'room_type' => $member->room_type,
                     'residence_start_date' => $member->residence_start_date?->toDateString(),

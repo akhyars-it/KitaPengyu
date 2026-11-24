@@ -30,8 +30,8 @@ class ExpenseService
     /**
      * @param  array<string, mixed>  $attributes
      * @param  list<int>  $responsibleUserIds
-     * @param  array<int, string>  $customAmounts
-     * @param  array<int, string>  $percentages
+     * @param  array<int|string, string|null>  $customAmounts
+     * @param  array<int|string, string|null>  $percentages
      */
     public function create(
         House $house,
@@ -71,8 +71,8 @@ class ExpenseService
     /**
      * @param  array<string, mixed>  $attributes
      * @param  list<int>  $responsibleUserIds
-     * @param  array<int, string>  $customAmounts
-     * @param  array<int, string>  $percentages
+     * @param  array<int|string, string|null>  $customAmounts
+     * @param  array<int|string, string|null>  $percentages
      */
     public function update(
         Expense $expense,
@@ -401,7 +401,7 @@ class ExpenseService
 
     /**
      * @param  list<int>  $responsibleUserIds
-     * @param  array<int, string>  $customAmounts
+     * @param  array<int|string, string|null>  $customAmounts
      * @param  array<int, string>  $percentages
      * @return array<int, int>
      */
@@ -453,13 +453,10 @@ class ExpenseService
      */
     private function syncParticipants(Expense $expense, array $shares, array $percentages, array $responsibleUserIds): void
     {
+        // Already filtered to non-empty values by assignedPercentages().
         $storedPercentages = [];
 
         foreach ($percentages as $userId => $percentage) {
-            if ($percentage === null || $percentage === '') {
-                continue;
-            }
-
             $storedPercentages[(int) $userId] = $percentage;
         }
 

@@ -8,6 +8,7 @@ use App\Models\Expense;
 use App\Models\ExpenseParticipant;
 use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -124,7 +125,7 @@ class RecurringExpenseGenerator
                 $clone->receipt_path = null;
                 $clone->due_date = $template->due_date === null
                     ? null
-                    : $asOf->copy()->day($this->dueDay($template->recurrence_day_of_month, $asOf))->toDateString();
+                    : Carbon::instance($asOf->copy()->day($this->dueDay($template->recurrence_day_of_month, $asOf)));
                 $clone->recurring_source_id = $seriesId;
                 $clone->save();
 

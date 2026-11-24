@@ -6,6 +6,7 @@ use App\Models\House;
 use App\Rules\RinggitAmount;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
 
 class StoreDepositRequest extends FormRequest
 {
@@ -26,9 +27,9 @@ class StoreDepositRequest extends FormRequest
         ];
     }
 
-    public function withValidator($validator): void
+    public function withValidator(Validator $validator): void
     {
-        $validator->after(function ($validator): void {
+        $validator->after(function (Validator $validator): void {
             /** @var House|null $house */
             $house = $this->attributes->get('house');
 

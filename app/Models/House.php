@@ -10,7 +10,23 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property string $name
+ * @property string|null $address
+ * @property string|null $description
+ * @property string|null $rental_due_date
+ * @property int|null $number_of_rooms
+ * @property string $house_code
+ * @property bool $house_code_enabled
+ * @property string|null $payment_instructions
+ * @property int $created_by
+ * @property Carbon|null $archived_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ */
 #[Fillable([
     'name',
     'address',
@@ -37,31 +53,49 @@ class House extends Model
         ];
     }
 
+    /**
+     * @return BelongsTo<User, $this>
+     */
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    /**
+     * @return HasMany<HouseMember, $this>
+     */
     public function members(): HasMany
     {
         return $this->hasMany(HouseMember::class);
     }
 
+    /**
+     * @return HasMany<HouseMember, $this>
+     */
     public function activeMembers(): HasMany
     {
         return $this->members()->where('status', MemberStatus::Active);
     }
 
+    /**
+     * @return HasMany<Expense, $this>
+     */
     public function expenses(): HasMany
     {
         return $this->hasMany(Expense::class);
     }
 
+    /**
+     * @return HasMany<AuditLog, $this>
+     */
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class);
     }
 
+    /**
+     * @return HasMany<Deposit, $this>
+     */
     public function deposits(): HasMany
     {
         return $this->hasMany(Deposit::class);
