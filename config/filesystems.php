@@ -16,6 +16,14 @@ return [
     'default' => env('FILESYSTEM_DISK', 'local'),
 
     /*
+    | Disk for profile pictures. Use object storage in production: the local
+    | "public" disk is wiped on every Railway deploy. Set AVATAR_DISK=public
+    | for local development without a bucket.
+    */
+
+    'avatar_disk' => env('AVATAR_DISK', 'documents'),
+
+    /*
     |--------------------------------------------------------------------------
     | Filesystem Disks
     |--------------------------------------------------------------------------

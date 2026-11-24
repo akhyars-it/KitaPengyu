@@ -10,6 +10,7 @@ use App\Models\ExpenseParticipant;
 use App\Models\HouseMember;
 use App\Models\User;
 use App\Notifications\VerifyNewEmailNotification;
+use App\Support\Avatars;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -180,11 +181,10 @@ class ProfileTest extends TestCase
 
     public function test_deleting_an_account_keeps_shared_financial_history(): void
     {
-        Storage::fake('public');
         [$admin, $house] = $this->createHouseWithAdmin();
         $ali = $this->addHousemate($house);
-        $ali->forceFill(['profile_picture' => 'profile-pictures/ali.jpg', 'google_id' => 'g-ali'])->save();
-        Storage::disk('public')->put('profile-pictures/ali.jpg', 'x');
+        $ali->forceFill(['profile_picture' => 'avatars/ali.jpg', 'google_id' => 'g-ali'])->save();
+        Storage::disk(Avatars::disk())->put('avatars/ali.jpg', 'x');
 
         $expense = Expense::factory()->create(['house_id' => $house->id, 'created_by' => $admin->id, 'amount_sen' => 2000]);
         $share = ExpenseParticipant::factory()->create([
@@ -205,7 +205,7 @@ class ProfileTest extends TestCase
         $this->assertDatabaseHas('deposits', ['id' => $deposit->id]);
         $this->assertDatabaseHas('audit_logs', ['id' => $log->id]);
         $this->assertDatabaseHas('house_members', ['house_id' => $house->id, 'user_id' => $ali->id]);
-        Storage::disk('public')->assertMissing('profile-pictures/ali.jpg');
+        Storage::disk(Avatars::disk())->assertMissing('avatars/ali.jpg');
 
         $this->post('/login', ['email' => $ali->email, 'password' => 'password'])->assertSessionHasErrors('email');
         $this->assertGuest();

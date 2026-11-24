@@ -8,6 +8,7 @@ use App\Http\Requests\HouseMember\UpdateHouseMemberRequest;
 use App\Models\House;
 use App\Models\HouseMember;
 use App\Services\HouseMembershipService;
+use App\Support\Avatars;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -15,7 +16,7 @@ use Inertia\Response;
 
 class HouseMemberController extends Controller
 {
-    public function index(Request $request, HouseMembershipService $memberships): Response
+    public function index(Request $request, HouseMembershipService $memberships, Avatars $avatars): Response
     {
         /** @var House $house */
         $house = $request->attributes->get('house');
@@ -26,7 +27,7 @@ class HouseMemberController extends Controller
             ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [MemberStatus::Active->value])
             ->orderBy('joined_at')
             ->get()
-            ->map(function (HouseMember $member) use ($house) {
+            ->map(function (HouseMember $member) use ($house, $avatars) {
                 $outstanding = $member->user->expenseParticipations()
                     ->whereHas('expense', fn ($query) => $query->where('house_id', $house->id))
                     ->whereIn('payment_status', [
@@ -40,9 +41,7 @@ class HouseMemberController extends Controller
                     'user_id' => $member->user_id,
                     'name' => $member->user->name,
                     'email' => $member->user->email,
-                    'profile_picture_url' => $member->user->profile_picture
-                        ? asset('storage/'.$member->user->profile_picture)
-                        : null,
+                    'profile_picture_url' => $avatars->url($member->user),
                     'role' => $member->role->value,
                     'status' => $member->status->value,
                     'joined_at' => $member->joined_at?->toDateString(),

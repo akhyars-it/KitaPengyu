@@ -28,9 +28,9 @@ The product answers one question, stated on `resources/js/Pages/Welcome.vue`: wh
 | CSS | Tailwind CSS 3, `@tailwindcss/forms`, `@tailwindcss/vite` |
 | Auth scaffolding | Laravel Breeze (session). Google sign-in via Laravel Socialite. |
 | Installed, unused in application code | Laravel Sanctum. `User` does not use `HasApiTokens`, and no route issues API tokens. |
-| Database | SQLite by default (`DB_CONNECTION=sqlite` in `.env.example`). Laravel's database config also supports MySQL, MariaDB, PostgreSQL, and SQL Server. |
+| Database | **PostgreSQL in production** (required). SQLite for local development and tests (`DB_CONNECTION=sqlite` in `.env.example`). MySQL and MariaDB are not supported: the one-active-house-per-user rule is a partial unique index (`... WHERE status = 'active'`), which they cannot create. |
 | Sessions, cache, queues | Database drivers (`SESSION_DRIVER`, `CACHE_STORE`, `QUEUE_CONNECTION` = `database`) |
-| File storage | Local `public` disk for profile pictures. S3-compatible disks `s3` and `supabase` (`league/flysystem-aws-s3-v3`) for receipts and payment proof. Both disks read `AWS_*` environment variables. The `supabase` disk is private and uses path-style endpoints. |
+| File storage | One private S3-compatible disk, `documents` (`league/flysystem-aws-s3-v3`, `AWS_*` variables, path-style endpoints), for expense receipts, payment proofs and batch receipts, served only through 15-minute signed URLs. Profile pictures use `AVATAR_DISK` (`documents` in production, `public` locally) and are served by the authenticated `/avatars/{user}` route. |
 | PDF | `barryvdh/laravel-dompdf`, view `resources/views/deposits/receipt.blade.php` |
 | Mail | `MAIL_MAILER=log` in `.env.example`. Password-reset and verification mail use Laravel's mail stack. |
 | Tests | PHPUnit 12. Feature and unit suites under `tests/`. |
@@ -46,7 +46,7 @@ Major frontend packages: `vue`, `@inertiajs/vue3`, `vite`, `typescript`, `vue-ts
 
 Rumah is a modular monolith. Laravel's HTTP kernel, Eloquent, and a small service layer sit behind Inertia page responses. Vue pages in `resources/js/Pages` are the views. Authorization is split between route middleware (`house.active`, `house.none`, `house.admin`) and policies (`HousePolicy`, `ExpensePolicy`).
 
-There is no service mesh, no message bus beyond Laravel's database queue tables, and no separate API process. Notifications are written to the `notifications` table in the same request. Recurring bills are created by a daily Artisan command, not by a queue worker.
+There is no service mesh, no message bus beyond Laravel's database queue tables, and no separate API process. Notifications are written to the `notifications` table in the same request. Recurring bills are created by an hourly scheduled Artisan command, which needs the scheduler process running (section 4.3).
 
 ```
 Browser (Vue + Inertia)
@@ -73,9 +73,8 @@ Controllers  ---- Form Requests (validation)
         v
 Eloquent models  -->  SQLite / configured SQL database
         |
-        +--> public disk (profile pictures)
-        +--> supabase disk (expense receipts, single-share proof)
-        +--> s3 disk (batch payment receipts)
+        +--> documents disk, private bucket (receipts, proofs, batch receipts,
+                                            profile pictures in production)
         |
         v
 Inertia page props  -->  Vue pages
@@ -108,13 +107,14 @@ Database notifications  -->  shared prop unread_notifications
 | `app/Services/HouseCodeGenerator` | 10-character house code with no symbols, unique on `houses.house_code`. |
 | `app/Services/AuditLogger` | Writes `audit_logs` for expense create/update and payment pending/confirm/reject. |
 | `app/Support/Money` | `toSen`, `fromSen`, `format` (`RM1,234.56`). |
-| `app/Support/DocumentStorage` | Stores receipts and proofs on the `supabase` disk. Signed URLs last 15 minutes. |
+| `app/Support/DocumentStorage` | Stores receipts, proofs and batch receipts on the private `documents` disk. Signed URLs last 15 minutes; signing failures throw. |
+| `app/Support/Avatars` | Stores profile pictures on `AVATAR_DISK` and builds the versioned `/avatars/{user}` URL. |
 | `app/Support/ExpenseCategories` | Fixed category groups used by validation and the expense form. |
 | `app/Policies` | House view/update/manage-members. Expense view/create/update/delete. |
 | `app/Http/Middleware/EnsureActiveHouse` | Alias `house.active`. Redirects to onboarding when there is no active, unarchived membership. Sets request attributes `membership` and `house`. |
 | `app/Http/Middleware/EnsureNoActiveHouse` | Alias `house.none`. Redirects to the dashboard when the user already has an active house. |
 | `app/Http/Middleware/EnsureHouseAdmin` | Alias `house.admin`. Aborts 403 unless the active membership is an admin. |
-| `app/Console/Commands/GenerateRecurringExpenses` | `expenses:generate-recurring`. Scheduled daily in `routes/console.php`. |
+| `app/Console/Commands/GenerateRecurringExpenses` | `expenses:generate-recurring`. Scheduled hourly in `routes/console.php`. |
 | `resources/js/Pages` | Inertia pages: Welcome, Auth, Onboarding, Dashboard, Expenses, Payments, Housemates, Deposits, House/Settings, Profile. |
 | `resources/js/Layouts` | `AuthenticatedLayout`, `GuestLayout`. |
 
@@ -148,14 +148,18 @@ Enums (backed strings):
 | `google_id` | string, nullable, unique | Set by `GoogleAuthController` |
 | `name` | string | |
 | `email` | string, unique | |
+| `pending_email` | string, nullable | Requested new email, applied only after the signed link sent to it is opened |
 | `avatar` | string, nullable | Google avatar URL |
 | `email_verified_at` | timestamp, nullable | Google callback sets this if it was null |
 | `password` | string, nullable | Null for Google-only accounts. Cast `hashed` on `User`. |
-| `profile_picture` | string, nullable | Path on the `public` disk |
+| `profile_picture` | string, nullable | Path on `AVATAR_DISK` (older rows may still be on the local `public` disk, which is read as a fallback) |
 | `remember_token` | string | |
+| `deleted_at` | timestamp, nullable | Set when the account was deleted (anonymised) |
 | `created_at`, `updated_at` | timestamps | |
 
-`User` does not implement `MustVerifyEmail`. The Breeze verification routes exist, and `ProfileController` only prompts for verification when the model implements that contract. Changing the email clears `email_verified_at`.
+`User` implements `MustVerifyEmail`, and every route except the profile, avatar and auth screens requires a verified email. Changing the email does not take effect until the new address is confirmed (`pending_email`).
+
+Accounts are never hard-deleted. `User::anonymise()` replaces the name and email, clears credentials, Google link, pictures, notifications and sessions, and sets `deleted_at`. The row stays so shared bills, deposits, payments and audit logs remain intact, and every `user_id` FK on those tables restricts deletion.
 
 #### `password_reset_tokens`
 
@@ -201,7 +205,7 @@ Session lifetime is 120 minutes (`SESSION_LIFETIME`). `SESSION_ENCRYPT` defaults
 | --- | --- | --- |
 | `id` | bigint PK | |
 | `house_id` | FK `houses`, cascade delete | |
-| `user_id` | FK `users`, cascade delete | |
+| `user_id` | FK `users`, restrict delete | |
 | `role` | string | `admin` or `housemate` |
 | `status` | string | `active` or `left` |
 | `joined_at` | timestamp | |
@@ -231,7 +235,8 @@ Partial unique index `house_members_one_active_house_per_user` on `user_id` wher
 | `notes` | text, nullable | Max 2000 |
 | `split_method` | string | `equal`, `custom`, `percentage`. On PostgreSQL a check constraint enforces those three values. |
 | `created_by` | FK `users` | |
-| `receipt_path` | string, nullable | `supabase` disk, directory `receipts` |
+| `receipt_path` | string, nullable | `documents` disk, directory `receipts` |
+| `recurring_source_id` | FK expenses, nullable | Root bill of the recurring series this bill was generated from. Unique with `year_month`. |
 | `is_recurring` | boolean, default false | |
 | `recurrence_day_of_month` | unsigned tinyint, nullable | 1–31 when recurring |
 | `created_at`, `updated_at` | timestamps | Indexed on `created_at` |
@@ -247,9 +252,10 @@ Index: `(house_id, year_month)`.
 | --- | --- | --- |
 | `id` | bigint PK | |
 | `expense_id` | FK `expenses`, cascade delete | |
-| `user_id` | FK `users`, cascade delete | Unique with `expense_id` |
+| `user_id` | FK `users`, restrict delete | Unique with `expense_id` |
 | `amount_sen` | unsigned integer | |
 | `percentage` | decimal(5,2), nullable | Stored for percentage splits. Null on a remainder-only admin row. |
+| `remainder_only` | boolean | True on the admin row that only absorbs leftover sen (not chosen as responsible). Recurring bills rebuild splits from the other rows. |
 | `payment_status` | string | Indexed. `unpaid`, `pending_verification`, `paid` |
 | `paid_at` | timestamp, nullable | |
 | `verified_by` | FK `users`, nullable, null on delete | Admin who confirmed |
@@ -264,10 +270,10 @@ Written only by the batch settle-up action `PaymentController::store`.
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | bigint PK | |
-| `user_id` | FK `users`, cascade delete | |
+| `user_id` | FK `users`, restrict delete | |
 | `house_id` | FK `houses`, nullable, null on delete | |
 | `amount` | decimal(10,2) | Sum of selected shares, in ringgit |
-| `receipt_path` | string | Stored on the `s3` disk under `payment-receipts` |
+| `receipt_path` | string | `documents` disk, directory `payment-receipts` |
 | `notes` | text, nullable | |
 | `paid_at` | timestamp | |
 | `created_at`, `updated_at` | timestamps | |
@@ -288,7 +294,7 @@ Written only by the batch settle-up action `PaymentController::store`.
 | --- | --- | --- |
 | `id` | bigint PK | |
 | `house_id` | FK `houses`, cascade delete | |
-| `user_id` | FK `users`, cascade delete | Must be an active member at creation |
+| `user_id` | FK `users`, restrict delete | Must be an active member at creation |
 | `name` | string, default `''` | Defaults to "Security deposit" in the controller when blank |
 | `amount_sen` | unsigned integer | |
 | `status` | string | `held`, `refunded`, `forfeited` |
@@ -317,12 +323,12 @@ Deductions are rejected once the deposit is refunded or forfeited.
 | `id` | bigint PK | |
 | `house_id` | FK `houses`, cascade delete | Indexed with `created_at` |
 | `expense_id` | FK `expenses`, nullable, null on delete | Indexed with `created_at` |
-| `user_id` | FK `users`, cascade delete | Actor |
+| `user_id` | FK `users`, nullable, restrict delete | Actor; null for system entries (generated recurring bills) |
 | `action` | string | See actions below |
 | `description` | string | Human-readable sentence |
 | `created_at`, `updated_at` | timestamps | |
 
-Actions written by `AuditLogger`: `expense_created`, `expense_updated`, `payment_pending`, `payment_confirmed`, `payment_rejected`. Marking an inactive share paid does not write an audit row.
+Actions written by `AuditLogger`: `expense_created`, `expense_updated`, `expense_generated`, `payment_pending`, `payment_confirmed`, `payment_rejected`. Marking an inactive share paid does not write an audit row.
 
 #### `notifications`
 
@@ -465,11 +471,12 @@ Session guard from Laravel Breeze. Passwords use bcrypt with `BCRYPT_ROUNDS=12`.
 
 Google OAuth (`config/services.php` key `google`):
 
-1. Redirect to Google.
-2. Look up `users.google_id`, then `users.email`.
-3. Create a user when neither matches. `password` stays null. Name falls back to `Google User`.
-4. Always refresh `google_id` and `avatar`, and set `email_verified_at` if it was empty.
-5. `Auth::login` and redirect to `/dashboard`.
+1. Redirect to Google. A cancelled or invalid-state callback returns to `/login` with an error.
+2. Refuse the sign-in unless Google reports the email as verified (`email_verified`).
+3. Look up `users.google_id`, then `users.email`.
+4. Create a user when neither matches. `password` stays null. Name falls back to `Google User`.
+5. When linking to an existing account whose email was never verified, drop its password, remember token, sessions and reset tokens first (prevents pre-account takeover). Then set `google_id`, `avatar` and `email_verified_at`.
+6. `Auth::login`, regenerate the session, and redirect to the intended page or `/dashboard`.
 
 `EnsureActiveHouse` then sends a user with no house to `/onboarding`.
 
@@ -510,8 +517,8 @@ unpaid --admin, member has left--> paid
 
 Rules in `ExpenseService`:
 
-- `markPaid` requires the caller to own the share and to be an active member of that house. Only `unpaid` shares move. Proof is optional and stored on the `supabase` disk under `proofs`, replacing any previous file.
-- Batch `PaymentController::store` requires every selected share to be the caller's unpaid share in the active house. It stores one image on the `s3` disk, creates one `payments` row and one `payment_allocations` row per share, and sets each share to `pending_verification` with the same `payment_proof_path`.
+- `markPaid` requires the caller to own the share and to be an active member of that house. Only `unpaid` shares move. Proof is optional and stored on the `documents` disk under `proofs`. The previous file is deleted after commit, and only if no other share or payment uses it.
+- Batch `PaymentController::store` requires every selected share to be the caller's unpaid share in the active house. It stores one image on the `documents` disk, creates one `payments` row and one `payment_allocations` row per share, and sets each share to `pending_verification` with the same `payment_proof_path`.
 - `confirm` and `reject` require `pending_verification`. Confirm sets `verified_by` and `verified_at`. Reject clears `paid_at`, `verified_by`, and `verified_at`.
 - `markInactivePaid` requires `unpaid` and a membership that exists and is not active.
 
@@ -529,13 +536,16 @@ An expense locks when any participant leaves `unpaid`. `ExpensePolicy::update` a
 
 #### Recurring expenses
 
-`Schedule::command('expenses:generate-recurring')->daily()` in `routes/console.php`.
+`routes/console.php` schedules `expenses:generate-recurring` hourly in `Asia/Kuala_Lumpur`, with `withoutOverlapping()` and `onOneServer()`.
 
-`RecurringExpenseGenerator` uses `Asia/Kuala_Lumpur`. It selects expenses with `is_recurring` true, `recurrence_day_of_month` equal to today's day, and `year_month` before the target month. It keeps one source per `house_id|name|recurrence_day_of_month`, preferring the latest month and id. It skips a source when that house already has a recurring expense with the same name, day, and target month.
+A series is a root bill (`recurring_source_id` null) plus every bill generated from it (`recurring_source_id` = root id). A unique index on `(recurring_source_id, year_month)` rules out duplicate months. For each series, `RecurringExpenseGenerator` takes the latest bill before the current month as the template; if that bill has `is_recurring` off, the series stops.
 
-The clone copies participants' sen and percentage, clears receipt and proof, resets status to `unpaid`, and sets `due_date` to the recurrence day clamped to the last day of the month. The command accepts `--date=Y-m-d` to run as of another Kuala Lumpur date.
+- **Due day:** `min(recurrence_day_of_month, days in month)`, so a 31st bill lands on 28/29 February and 30 April. A bill is created on the first run on or after that day, so a missed run is caught up later in the same month. A month the admin deleted (soft-deleted) is not recreated.
+- **Participants:** rebuilt with `SplitCalculator` from members who are still active. Equal splits divide among the remaining responsible housemates. In custom and percentage splits, a departed housemate's amount or percentage goes to the current admin. Leftover sen still goes to the admin (`remainder_only` row).
+- **Skipped:** archived houses, houses without an active admin, and templates without a recurrence day. One failing series is logged and does not stop the others.
+- **Audit:** each generated bill gets an `expense_generated` audit entry with no user (shown as "Rumah (automatic)"), noting any departed housemates.
 
-The scheduler runs only when a system cron calls `php artisan schedule:run` every minute. The command can also be run by hand.
+Receipts and proofs are not copied, statuses start `unpaid`, and `due_date` uses the clamped day. `--date=Y-m-d` runs the command as of another Kuala Lumpur date.
 
 #### Deposits
 
@@ -592,8 +602,8 @@ There is exactly one admin transition path: `HouseMembershipService::transferAdm
 - FR-3. Log in or register through Google. Match `google_id`, then email.
 - FR-4. Request a password reset, set a new password, confirm the current password, and change the password while authenticated.
 - FR-5. Edit name and email. A new email clears `email_verified_at`.
-- FR-6. Upload a profile picture (image, max 2 MB) stored on the public disk. Replacing a picture deletes the previous file.
-- FR-7. Delete the account after confirming the current password.
+- FR-6. Upload a profile picture (image, max 2 MB) stored on `AVATAR_DISK`. Replacing a picture deletes the previous file. Only the user and people who share or shared a house with them can load it.
+- FR-7. Delete the account after confirming the current password. The account is anonymised, not removed, so shared financial history survives.
 - FR-8. Log out.
 
 #### House membership
@@ -616,7 +626,7 @@ There is exactly one admin transition path: `HouseMembershipService::transferAdm
 
 - FR-22. Admin creates an expense in a month, in a known category, with an optional description, due date, notes, and receipt.
 - FR-23. Admin chooses equal, custom, or percentage split and the responsible active housemates.
-- FR-24. Admin marks an expense recurring on a day of the month. A daily command clones it into the new month when that day arrives.
+- FR-24. Admin marks an expense recurring on a day of the month. An hourly command creates the new month's bill on or after that day (clamped to month end), rebuilding the split from active members.
 - FR-25. Members open an expense and see each share, status, and proof link.
 - FR-26. The expense page shows payment instructions from the house and the audit log.
 - FR-27. Admin edits or soft-deletes an expense only while every share is unpaid.
@@ -653,8 +663,8 @@ There is exactly one admin transition path: `HouseMembershipService::transferAdm
 - Authorization is enforced in three places: route middleware, policies, and service-level checks (share ownership, active membership, house id match). Cross-house expense and deposit access returns 404.
 - House codes are unguessable 10-character strings and can be disabled or rotated.
 - One active house per user is enforced in the service and by a partial unique index.
-- Expense receipts and single-share proofs go to the private `supabase` disk. `DocumentStorage::temporaryUrl` prefers a 15-minute signed URL.
-- Batch receipts go to the `s3` disk. `Payment::receipt_url` uses `Storage::disk('s3')->url()`, which is a plain URL rather than a signed URL.
+- Receipts, proofs and batch receipts go to the private `documents` disk and are only exposed as 15-minute signed URLs. There is no permanent-URL fallback, and models do not serialize file URLs.
+- The app trusts forwarded headers from the proxy in front of it (`trustProxies(at: '*')` in `bootstrap/app.php`), so rate limits key on the real client IP and HTTPS is detected. Do not expose the app directly to the internet without that proxy.
 - Profile pictures are on the public disk and exposed through `asset('storage/...')`.
 - Production forces HTTPS (`AppServiceProvider`).
 - Google OAuth credentials come from `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI`.
@@ -670,13 +680,13 @@ There is exactly one admin transition path: `HouseMembershipService::transferAdm
 - `Deposit::deductedSen()` uses `withSum` when the dashboard has already aggregated deductions.
 - Vite prefetch concurrency is 3.
 - The dashboard computes household and per-member totals in PHP over the month's collection. That is appropriate for a single house and a single month. It is the hot path if a house accumulates a very large number of expenses in one `year_month`.
-- File URLs for supabase objects are generated per participant on the expense page (a storage call each).
+- Signed URLs for documents are generated per participant on the expense page (a signing call each).
 
 #### Scalability and operations
 
 - One application process serves HTTP. Horizontal scaling requires a shared database, a shared session store (already the database), and a shared S3-compatible bucket. SQLite, the default, is single-node.
 - Cache and queue tables are migrated. Payment notifications are synchronous database inserts, so a queue worker is not required for the payment flow.
-- Recurring billing depends on the scheduler. Without `schedule:run`, recurring expenses are not created.
+- Recurring billing depends on the scheduler process (`php artisan schedule:work`). Without it, recurring expenses are not created.
 - Soft-deleted expenses remain in the database. Left members remain. Audit logs are append-only from the application code.
 - There is no Dockerfile, Compose file, or platform manifest in the repository. Deployment is a standard Laravel + Vite build.
 - Logging defaults to the `stack` / `single` channel at `debug` in `.env.example`.
@@ -690,8 +700,8 @@ There is exactly one admin transition path: `HouseMembershipService::transferAdm
 - PHP 8.4.1 or newer, with extensions Laravel 13 expects (ctype, curl, dom, fileinfo, mbstring, openssl, pdo, sqlite, tokenizer, xml).
 - Composer 2.
 - Node.js and npm, new enough for Vite 8 and the lockfile.
-- SQLite (default) or another database Laravel supports.
-- Optional: a Google OAuth client, and an S3-compatible bucket (the `supabase` and `s3` disks) when receipt upload is required.
+- SQLite for local development; PostgreSQL for production.
+- Optional locally: a Google OAuth client, and an S3-compatible bucket (the `documents` disk) for receipt upload. Both the bucket and a working mailer are required in production.
 
 Environment variables in `.env.example`:
 
@@ -705,15 +715,17 @@ Environment variables in `.env.example`:
 | `APP_TIMEZONE` | `Asia/Kuala_Lumpur` | Application timezone. Recurring generation also hardcodes this timezone. |
 | `BCRYPT_ROUNDS` | `12` | |
 | `LOG_CHANNEL` / `LOG_STACK` / `LOG_LEVEL` | `stack` / `single` / `debug` | |
-| `DB_CONNECTION` | `sqlite` | Commented MySQL settings are present if you switch drivers |
+| `DB_CONNECTION` | `sqlite` | Use `pgsql` in production (MySQL is not supported) |
 | `SESSION_DRIVER` | `database` | Requires the `sessions` migration |
 | `SESSION_LIFETIME` | `120` | Minutes |
 | `BROADCAST_CONNECTION` | `log` | No broadcast feature is implemented |
-| `FILESYSTEM_DISK` | `local` | Default disk. Document and batch flows name their disks explicitly. |
+| `FILESYSTEM_DISK` | `local` | Default disk. Document flows always use `documents`. |
+| `AVATAR_DISK` | `public` | Profile picture disk. Must be `documents` in production. |
 | `QUEUE_CONNECTION` | `database` | |
 | `CACHE_STORE` | `database` | |
-| `MAIL_MAILER` | `log` | Password reset mail is written to the log locally |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET`, `AWS_ENDPOINT`, `AWS_URL`, `AWS_USE_PATH_STYLE_ENDPOINT` | region `ap-southeast-1`, path-style `true` | Shared by the `s3` and `supabase` disks |
+| `MAIL_MAILER` | `log` | Verification, email-change and password-reset mail is written to the log locally. Must be a real mailer in production. |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET`, `AWS_ENDPOINT`, `AWS_URL`, `AWS_USE_PATH_STYLE_ENDPOINT` | region `ap-southeast-1`, path-style `true` | The private `documents` bucket |
+| `SESSION_SECURE_COOKIE` | unset | Set `true` in production |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | redirect `${APP_URL}/auth/google/callback` | Socialite |
 
 Do not commit `.env`.
@@ -734,12 +746,6 @@ npm run build
 
 `composer setup` does the same sequence: copy `.env` if missing, generate the key, migrate, `npm install --ignore-scripts`, and `npm run build`.
 
-Create the public storage link so profile pictures resolve:
-
-```sh
-php artisan storage:link
-```
-
 Seed a login (email `test@example.com`, password `password`, from `UserFactory`):
 
 ```sh
@@ -759,7 +765,7 @@ npm run dev
 
 Open `APP_URL` (`http://localhost:8000` by default).
 
-Google sign-in needs the three `GOOGLE_*` variables and a matching authorized redirect URI. Receipt and proof upload needs the `AWS_*` variables pointing at a reachable S3-compatible endpoint. Profile pictures need `storage:link` and do not need the bucket.
+Google sign-in needs the three `GOOGLE_*` variables and a matching authorized redirect URI. Receipt and proof upload needs the `AWS_*` variables pointing at a reachable S3-compatible endpoint. With `AVATAR_DISK=public`, profile pictures stay on local disk and need no bucket.
 
 To generate recurring expenses while developing:
 
@@ -768,40 +774,29 @@ php artisan expenses:generate-recurring
 php artisan expenses:generate-recurring --date=2026-10-18
 ```
 
-### 4.3 Production deployment
+### 4.3 Production deployment (Railway)
 
-The repository does not contain a Dockerfile or Compose file. Build and run it as a Laravel application behind HTTPS.
+Production runs on Railway with **PostgreSQL** (required) and an S3-compatible private bucket. The `.env.example` file ends with a commented production section to copy from.
 
-1. Provision PHP 8.4.1+, a web server pointed at `public/`, Node for the build step, and a database. Use a server database (MySQL, MariaDB, or PostgreSQL) when more than one app instance will run. SQLite is the local default.
-2. Set the environment from section 4.1. Set `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` to the public https origin, and a generated `APP_KEY`. Point `GOOGLE_REDIRECT_URI` at `https://<host>/auth/google/callback`.
-3. Install and build:
+1. **Services.** Create three Railway services from this repository plus a PostgreSQL database:
+   - **web:** serves HTTP. Build: `composer install --no-dev --optimize-autoloader && npm ci && npm run build`. Pre-deploy/release command: `php artisan migrate --force`.
+   - **scheduler:** same image and variables, start command **`php artisan schedule:work`**. This keeps recurring bills running. Run exactly one instance. (Alternative: a Railway cron service running `php artisan schedule:run` every minute, `* * * * *`. Do not run both.)
+   - **PostgreSQL:** set `DB_CONNECTION=pgsql` and `DB_URL=${{Postgres.DATABASE_URL}}` on both app services.
+2. **Variables** (both app services): `APP_ENV=production`, `APP_DEBUG=false`, `APP_KEY` (from `php artisan key:generate --show`), `APP_URL=https://<host>`, `APP_TIMEZONE=Asia/Kuala_Lumpur`, `SESSION_SECURE_COOKIE=true`, `FILESYSTEM_DISK=documents`, `AVATAR_DISK=documents`, all `AWS_*` bucket variables, a real `MAIL_*` mailer, and `GOOGLE_*` with `GOOGLE_REDIRECT_URI=https://<host>/auth/google/callback`.
+3. **Mail must work before launch.** Every app route requires a verified email, so unverified users are stuck until verification mail arrives. Email changes and password resets also need it.
+4. **Storage.** Railway's filesystem is wiped on every deploy, so nothing persistent may live on local disk. Receipts, proofs and profile pictures all go to the bucket; `storage:link` is not needed. Keep the bucket private.
+5. **HTTPS and proxy.** Railway terminates TLS. `bootstrap/app.php` trusts the forwarded headers and `AppServiceProvider` forces https URLs in production.
+6. **Caches** on boot of the web service, after migrations:
 
 ```sh
-composer install --no-dev --optimize-autoloader
-npm ci
-npm run build
-php artisan key:generate --force   # only on first boot, if APP_KEY is empty
-php artisan migrate --force
-php artisan storage:link
 php artisan config:cache
 php artisan route:cache
 php artisan view:cache
 ```
 
-4. Serve `public/` over HTTPS. `AppServiceProvider` forces the https scheme when `APP_ENV` is `production`, which keeps asset and redirect URLs on https.
-5. Run the scheduler every minute so recurring bills are created:
+7. A queue worker is optional: notifications are written in the request. If you queue mail later, add a worker service running `php artisan queue:work`.
 
-```sh
-* * * * * cd /path/to/rental-app && php artisan schedule:run >> /dev/null 2>&1
-```
-
-The only scheduled command is `expenses:generate-recurring`, daily, in the application timezone.
-
-6. A queue worker is optional for the current payment flow. Notifications write straight to the `notifications` table. If you later queue mail or jobs, run `php artisan queue:work` against `QUEUE_CONNECTION=database` and monitor `failed_jobs`.
-7. Give the app credentials for the `supabase` disk (receipts and single-share proof) and the `s3` disk (batch receipts). Both read the same `AWS_*` variables. The bucket should be private. Single-share and expense-receipt links are 15-minute signed URLs. Batch receipt links use the disk's plain URL.
-8. Set a real `MAIL_MAILER` if password-reset email must leave the server. The example mailer is `log`.
-
-There is no in-repo container image to ship. A container should follow the same steps: PHP 8.4 image, `composer install --no-dev`, `npm run build`, migrate on release, document root `public/`, and a cron or sidecar for `schedule:run`.
+The only scheduled command is `expenses:generate-recurring`, hourly, in `Asia/Kuala_Lumpur`.
 
 ### 4.4 Maintenance
 
@@ -824,7 +819,7 @@ Suites that cover the domain:
 | `tests/Feature/HouseTenantDetailsTest.php` | Tenant fields on members |
 | `tests/Feature/ExpensePaymentTest.php` | Expense and single-share payment flow |
 | `tests/Feature/BatchPaymentTest.php` | Multi-share settle-up |
-| `tests/Feature/RecurringExpenseTest.php` | Monthly clone and the schedule registration |
+| `tests/Feature/RecurringExpenseTest.php` | Month-end clamping, catch-up, departed members, archived houses, series uniqueness, schedule registration |
 | `tests/Feature/DepositLedgerTest.php` | Held, deduction, refund, forfeit, receipt |
 | `tests/Feature/DocumentUploadTest.php` | Receipt and proof storage |
 | `tests/Feature/AuditLogTest.php` | Audit rows |
@@ -861,13 +856,13 @@ php artisan queue:retry all
 
 #### Recurring bills
 
-Run the command after a missed day, passing the Kuala Lumpur date that should have generated:
+Missed runs inside the current month are caught up automatically on the next run. To backfill an earlier month, run the command as of a date in that month:
 
 ```sh
 php artisan expenses:generate-recurring --date=YYYY-MM-DD
 ```
 
-The generator will not create a second clone for a house, name, and recurrence day that already exists in that month.
+The unique `(recurring_source_id, year_month)` index guarantees at most one bill per series per month, however often the command runs.
 
 #### Formatting
 

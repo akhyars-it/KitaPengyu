@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\MemberStatus;
+use App\Support\Avatars;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -14,7 +15,6 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 #[Fillable(['name', 'email', 'password', 'profile_picture', 'google_id', 'avatar'])]
@@ -127,7 +127,7 @@ class User extends Authenticatable implements MustVerifyEmail
             }
 
             if ($profilePicture) {
-                DB::afterCommit(fn () => Storage::disk('public')->delete($profilePicture));
+                DB::afterCommit(fn () => app(Avatars::class)->delete($profilePicture));
             }
         });
     }

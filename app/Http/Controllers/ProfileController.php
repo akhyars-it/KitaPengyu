@@ -4,12 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
 use App\Notifications\VerifyNewEmailNotification;
+use App\Support\Avatars;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Redirect;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -28,9 +28,7 @@ class ProfileController extends Controller
             'mustVerifyEmail' => $user instanceof MustVerifyEmail,
             'status' => session('status'),
             'pendingEmail' => $user->pending_email,
-            'profilePictureUrl' => $user->profile_picture
-                ? asset('storage/'.$user->profile_picture)
-                : null,
+            'profilePictureUrl' => app(Avatars::class)->url($user),
             'tenant' => $membership && ! $membership->house->isArchived()
                 ? [
                     'name' => $user->name,
@@ -47,7 +45,7 @@ class ProfileController extends Controller
     /**
      * Update the user's profile information.
      */
-    public function update(ProfileUpdateRequest $request): RedirectResponse
+    public function update(ProfileUpdateRequest $request, Avatars $avatars): RedirectResponse
     {
         $user = $request->user();
         $user->fill($request->safe()->only(['name']));
@@ -64,15 +62,15 @@ class ProfileController extends Controller
             $emailChangeRequested = true;
         }
 
-        if ($request->hasFile('profile_picture')) {
-            if ($user->profile_picture) {
-                Storage::disk('public')->delete($user->profile_picture);
-            }
+        $replacedPicture = null;
 
-            $user->profile_picture = $request->file('profile_picture')->store('profile-pictures', 'public');
+        if ($request->hasFile('profile_picture')) {
+            $replacedPicture = $user->profile_picture;
+            $user->profile_picture = $avatars->store($request->file('profile_picture'));
         }
 
         $user->save();
+        $avatars->delete($replacedPicture);
 
         if ($emailChangeRequested) {
             $user->notify(new VerifyNewEmailNotification($newEmail));

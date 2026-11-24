@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\Avatars;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -41,9 +42,7 @@ class HandleInertiaRequests extends Middleware
                     'name' => $user->name,
                     'email' => $user->email,
                     'email_verified_at' => $user->email_verified_at,
-                    'profile_picture_url' => $user->profile_picture
-                        ? asset('storage/'.$user->profile_picture)
-                        : null,
+                    'profile_picture_url' => app(Avatars::class)->url($user),
                 ] : null,
             ],
             'house' => $membership && ! $membership->house->isArchived() ? [
