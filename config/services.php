@@ -14,6 +14,12 @@ return [
     |
     */
 
+    // Transactional email over Brevo's HTTPS API (registered in
+    // AppServiceProvider). Used in production with MAIL_MAILER=brevo.
+    'brevo' => [
+        'key' => env('BREVO_API_KEY'),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],

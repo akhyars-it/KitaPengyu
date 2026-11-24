@@ -31,7 +31,7 @@ The product answers one question, stated on `resources/js/Pages/Welcome.vue`: wh
 | Sessions, cache, queues | Database drivers (`SESSION_DRIVER`, `CACHE_STORE`, `QUEUE_CONNECTION` = `database`) |
 | File storage | One private S3-compatible disk, `documents` (`league/flysystem-aws-s3-v3`, `AWS_*` variables, path-style endpoints), for expense receipts, payment proofs and batch receipts, served only through 15-minute signed URLs. Profile pictures use `AVATAR_DISK` (`documents` in production, `public` locally) and are served by the authenticated `/avatars/{user}` route. |
 | PDF | `barryvdh/laravel-dompdf`, view `resources/views/deposits/receipt.blade.php` |
-| Mail | `MAIL_MAILER=log` in `.env.example`. Password-reset and verification mail use Laravel's mail stack. |
+| Mail | Production: Brevo's HTTPS API (`MAIL_MAILER=brevo`, `symfony/brevo-mailer`, transport registered in `AppServiceProvider`). Local: `MAIL_MAILER=log`. Verification, email-change and password-reset mail use Laravel's mail stack. |
 | Tests | PHPUnit 12. Feature and unit suites under `tests/`. |
 | Formatting | Laravel Pint |
 | Logs in development | Laravel Pail (`laravel/pail`) |
@@ -723,7 +723,8 @@ Environment variables in `.env.example`:
 | `DOCUMENTS_STORAGE` | `local` | `local` keeps receipts and proofs in `storage/app/private/documents`, served through signed links, so local development never touches the bucket. Leave unset in production (S3-compatible bucket). |
 | `QUEUE_CONNECTION` | `database` | |
 | `CACHE_STORE` | `database` | |
-| `MAIL_MAILER` | `log` | Verification, email-change and password-reset mail is written to the log locally. Must be a real mailer in production. |
+| `MAIL_MAILER` | `log` | Verification, email-change and password-reset mail is written to the log locally. `brevo` in production. |
+| `BREVO_API_KEY` | empty | Brevo API key (`services.brevo.key`), production only. Leave empty locally so development can never send real mail. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET`, `AWS_ENDPOINT`, `AWS_URL`, `AWS_USE_PATH_STYLE_ENDPOINT` | region `ap-southeast-1`, path-style `true` | The private `documents` bucket |
 | `SESSION_SECURE_COOKIE` | unset | Set `true` in production |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | redirect `${APP_URL}/auth/google/callback` | Socialite |
@@ -786,8 +787,12 @@ Production runs on Railway with **PostgreSQL** (required) and an S3-compatible p
      - *On a paid plan* you can instead run `php artisan schedule:work` as an always-on service with Serverless off. Run one or the other, never both.
      - A new scheduled task added to `routes/console.php` does not run in production on this setup until it gets its own cron service (or you switch to `schedule:work`).
    - **PostgreSQL:** set `DB_CONNECTION=pgsql` and `DB_URL=${{Postgres.DATABASE_URL}}` on both services.
-2. **Variables** (both services): `APP_ENV=production`, `APP_DEBUG=false`, `APP_KEY` (from `php artisan key:generate --show`), `APP_URL=https://<host>`, `APP_TIMEZONE=Asia/Kuala_Lumpur`, `SESSION_SECURE_COOKIE=true`, `LOG_STACK=stderr` (otherwise Laravel logs to a file inside the container, which Railway's logs never show and each deploy wipes), `FILESYSTEM_DISK=documents`, `AVATAR_DISK=documents`, all `AWS_*` bucket variables, a real `MAIL_*` mailer, and `GOOGLE_*` with `GOOGLE_REDIRECT_URI=https://<host>/auth/google/callback`.
+2. **Variables** (both services): `APP_ENV=production`, `APP_DEBUG=false`, `APP_KEY` (from `php artisan key:generate --show`), `APP_URL=https://<host>`, `APP_TIMEZONE=Asia/Kuala_Lumpur`, `SESSION_SECURE_COOKIE=true`, `LOG_STACK=stderr` (otherwise Laravel logs to a file inside the container, which Railway's logs never show and each deploy wipes), `FILESYSTEM_DISK=documents`, `AVATAR_DISK=documents`, all `AWS_*` bucket variables, `MAIL_MAILER=brevo` with `BREVO_API_KEY` and a Brevo-verified `MAIL_FROM_ADDRESS`, and `GOOGLE_*` with `GOOGLE_REDIRECT_URI=https://<host>/auth/google/callback`.
 3. **Mail must work before launch.** Every app route requires a verified email, so unverified users are stuck until verification mail arrives. Email changes and password resets also need it.
+   - Mail goes through **Brevo's HTTPS API** (port 443), not SMTP. Railway's Free plan blocks outbound SMTP, so a Gmail or other SMTP mailer can silently fail to send from production.
+   - `AppServiceProvider` registers the `brevo` transport with `Mail::extend()`, building the DSN from its parts (`new Dsn('brevo+api', 'default', $key)`) so special characters in the key can't break URI parsing. If `MAIL_MAILER=brevo` is set without `BREVO_API_KEY`, sending fails with an explicit error instead of a vague transport one.
+   - In Brevo: create an API key (SMTP & API → API keys) and verify the sender address or domain used as `MAIL_FROM_ADDRESS`; Brevo rejects mail from unverified senders.
+   - Check it after deploying by triggering a password reset for a test account and watching `railway logs` for errors.
 4. **Storage.** Railway's filesystem is wiped on every deploy, so nothing persistent may live on local disk. Receipts, proofs and profile pictures all go to the bucket; `storage:link` is not needed. Keep the bucket private.
 5. **HTTPS and proxy.** Railway terminates TLS. `bootstrap/app.php` trusts the forwarded headers and `AppServiceProvider` forces https URLs in production.
 6. **Caches** on boot of the web service, after migrations:
