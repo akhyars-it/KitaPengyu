@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\House;
 
+use App\Support\DocumentStorage;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -31,6 +32,7 @@ class StoreHouseRequest extends FormRequest
             'rental_due_date' => ['nullable', 'string', 'max:100'],
             'number_of_rooms' => ['nullable', 'integer', 'min:1', 'max:50'],
             'payment_instructions' => ['nullable', 'string', 'max:2000'],
+            'payment_qr' => DocumentStorage::PAYMENT_QR_RULES,
         ];
     }
 }

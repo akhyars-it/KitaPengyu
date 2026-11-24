@@ -2,6 +2,7 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import CategoryIcon from '@/Components/CategoryIcon.vue';
 import InputError from '@/Components/InputError.vue';
+import PaymentDetails from '@/Components/PaymentDetails.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
@@ -509,6 +510,16 @@ const submitSelected = () => {
                         </p>
                     </div>
                     <InputError :message="form.errors.expense_participant_ids" />
+
+                    <div
+                        v-if="house?.payment_instructions || house?.payment_qr_url"
+                    >
+                        <PaymentDetails
+                            :instructions="house?.payment_instructions"
+                            :qr-url="house?.payment_qr_url"
+                            collapsible
+                        />
+                    </div>
 
                     <div>
                         <input

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import Modal from '@/Components/Modal.vue';
+import PaymentDetails from '@/Components/PaymentDetails.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
@@ -46,6 +47,7 @@ const props = defineProps<{
         split_method: string;
         locked: boolean;
         payment_instructions: string | null;
+        payment_qr_url: string | null;
         receipt_url: string | null;
         audit_logs: AuditLog[];
         participants: Participant[];
@@ -401,16 +403,24 @@ const timelineTone = (actionName: string) => {
                 <h3 class="font-display text-lg font-bold tracking-tight text-[#1C1917]">
                     Mark as paid
                 </h3>
-                <div class="mt-4 rounded-xl border border-amber-200/70 bg-amber-50 p-4">
-                    <p class="text-xs font-semibold uppercase tracking-wide text-amber-800">
-                        Payment instructions
-                    </p>
-                    <p class="mt-2 whitespace-pre-line text-sm text-amber-950">
-                        {{
-                            expense.payment_instructions ||
-                            'No payment instructions set. Confirm with your House Admin before paying.'
-                        }}
-                    </p>
+                <div class="mt-4">
+                    <PaymentDetails
+                        v-if="expense.payment_instructions || expense.payment_qr_url"
+                        :instructions="expense.payment_instructions"
+                        :qr-url="expense.payment_qr_url"
+                    />
+                    <div
+                        v-else
+                        class="rounded-xl border border-amber-200/70 bg-amber-50 p-4"
+                    >
+                        <p class="text-xs font-semibold uppercase tracking-wide text-amber-800">
+                            Payment instructions
+                        </p>
+                        <p class="mt-2 text-sm text-amber-950">
+                            No payment instructions set. Confirm with your House Admin before
+                            paying.
+                        </p>
+                    </div>
                 </div>
                 <div class="mt-4">
                     <label

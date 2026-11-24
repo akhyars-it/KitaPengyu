@@ -13,6 +13,7 @@ export interface SharedHouse {
     is_admin: boolean;
     house_code: string | null;
     payment_instructions: string | null;
+    payment_qr_url: string | null;
     description: string | null;
 }
 

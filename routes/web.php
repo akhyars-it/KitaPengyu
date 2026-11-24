@@ -12,6 +12,7 @@ use App\Http\Controllers\HouseMemberController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PaymentQrController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -68,6 +69,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->whereIn('type', [DocumentController::EXPENSE_RECEIPT, DocumentController::PAYMENT_PROOF])
             ->whereNumber('id')
             ->name('documents.show');
+
+        Route::get('/house/payment-qr', PaymentQrController::class)->name('house.payment-qr');
 
         Route::get('/housemates', [HouseMemberController::class, 'index'])->name('housemates.index');
         Route::get('/deposits', [DepositController::class, 'index'])->name('deposits.index');

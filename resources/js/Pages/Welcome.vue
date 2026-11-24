@@ -196,12 +196,12 @@ function verifySlip(housemateId: string): void {
                     <h1
                         class="mt-5 font-display text-4xl font-extrabold leading-[1.08] tracking-[-0.02em] text-stone-900 sm:text-5xl"
                     >
-                        Know who owes what—and who’s already paid.
+                        Monthly house bills, kept simple.
                     </h1>
 
                     <p class="mt-5 max-w-md text-base leading-7 text-stone-600 sm:text-lg">
-                        A shared monthly ledger for housemates. Track rent, utilities, and payment
-                        receipts in one calm place, without moving money through the app.
+                        Add rent and utilities, split them across the house, and track every bank
+                        receipt in one place.
                     </p>
 
                     <div class="mt-8 flex flex-col items-start gap-3">

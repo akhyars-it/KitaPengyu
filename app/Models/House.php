@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property string $house_code
  * @property bool $house_code_enabled
  * @property string|null $payment_instructions
+ * @property string|null $payment_qr_path
  * @property int $created_by
  * @property Carbon|null $archived_at
  * @property Carbon|null $created_at
@@ -36,6 +37,7 @@ use Illuminate\Support\Carbon;
     'house_code',
     'house_code_enabled',
     'payment_instructions',
+    'payment_qr_path',
     'created_by',
     'archived_at',
 ])]

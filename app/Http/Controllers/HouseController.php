@@ -9,6 +9,7 @@ use App\Models\House;
 use App\Services\AuditLogger;
 use App\Services\HouseCodeGenerator;
 use App\Services\HouseMembershipService;
+use App\Support\DocumentStorage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -18,9 +19,19 @@ use Inertia\Response;
 
 class HouseController extends Controller
 {
-    public function store(StoreHouseRequest $request, HouseMembershipService $memberships): RedirectResponse
-    {
-        $memberships->createHouse($request->user(), $request->validated());
+    public function store(
+        StoreHouseRequest $request,
+        HouseMembershipService $memberships,
+        DocumentStorage $documents,
+    ): RedirectResponse {
+        $attributes = $request->safe()->except(['payment_qr']);
+        $house = $memberships->createHouse($request->user(), $attributes);
+
+        if ($request->hasFile('payment_qr')) {
+            $house->update([
+                'payment_qr_path' => $documents->storePaymentQr($request->file('payment_qr')),
+            ]);
+        }
 
         return redirect()->route('dashboard');
     }
@@ -41,7 +52,7 @@ class HouseController extends Controller
         return redirect()->route('dashboard');
     }
 
-    public function settings(Request $request): Response
+    public function settings(Request $request, DocumentStorage $documents): Response
     {
         $house = $request->attributes->get('house');
         $this->authorize('update', $house);
@@ -54,16 +65,30 @@ class HouseController extends Controller
                 'rental_due_date' => $house->rental_due_date,
                 'number_of_rooms' => $house->number_of_rooms,
                 'payment_instructions' => $house->payment_instructions,
+                'payment_qr_url' => $documents->paymentQrUrl($house->payment_qr_path),
                 'house_code' => $house->house_code,
                 'house_code_enabled' => $house->house_code_enabled,
             ],
         ]);
     }
 
-    public function update(UpdateHouseSettingsRequest $request): RedirectResponse
+    public function update(UpdateHouseSettingsRequest $request, DocumentStorage $documents): RedirectResponse
     {
+        /** @var House $house */
         $house = $request->attributes->get('house');
-        $house->update($request->validated());
+        $data = $request->safe()->except(['payment_qr', 'remove_payment_qr']);
+        $replacedPath = null;
+
+        if ($request->hasFile('payment_qr')) {
+            $replacedPath = $house->payment_qr_path;
+            $data['payment_qr_path'] = $documents->storePaymentQr($request->file('payment_qr'));
+        } elseif ($request->boolean('remove_payment_qr')) {
+            $replacedPath = $house->payment_qr_path;
+            $data['payment_qr_path'] = null;
+        }
+
+        $house->update($data);
+        $documents->delete($replacedPath);
 
         return back()->with('status', 'House settings saved.');
     }

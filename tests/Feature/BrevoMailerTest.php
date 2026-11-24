@@ -37,8 +37,8 @@ class BrevoMailerTest extends TestCase
             },
         ));
 
-        Mail::mailer('brevo')->raw('Hello from KitaPengyu', function ($message): void {
-            $message->from('no-reply@kitapengyu.test', 'KitaPengyu')
+        Mail::mailer('brevo')->raw('Hello from KitaPengYu', function ($message): void {
+            $message->from('no-reply@kitapengyu.test', 'KitaPengYu')
                 ->to('ali@example.com')
                 ->subject('Brevo transport test');
         });

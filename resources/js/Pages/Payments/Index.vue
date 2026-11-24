@@ -2,12 +2,15 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import InputError from '@/Components/InputError.vue';
 import InputLabel from '@/Components/InputLabel.vue';
+import PaymentDetails from '@/Components/PaymentDetails.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import TextArea from '@/Components/TextArea.vue';
 import { formatMonth, formatMyr } from '@/lib/money';
-import { Head, useForm } from '@inertiajs/vue3';
+import { Head, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
+
+const house = usePage().props.house;
 
 const props = defineProps<{
     unpaid: Array<{
@@ -177,6 +180,17 @@ const submit = () => {
                         </button>
                     </div>
                     <InputError :message="form.errors.expense_participant_ids" />
+
+                    <div
+                        v-if="house?.payment_instructions || house?.payment_qr_url"
+                        class="mt-4"
+                    >
+                        <PaymentDetails
+                            :instructions="house?.payment_instructions"
+                            :qr-url="house?.payment_qr_url"
+                            collapsible
+                        />
+                    </div>
 
                     <div
                         class="mt-4 flex items-center justify-between rounded-xl border border-stone-200/80 bg-stone-50 px-4 py-3.5"

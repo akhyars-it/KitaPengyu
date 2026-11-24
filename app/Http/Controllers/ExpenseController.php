@@ -9,6 +9,7 @@ use App\Models\AuditLog;
 use App\Models\Expense;
 use App\Models\House;
 use App\Services\ExpenseService;
+use App\Support\DocumentStorage;
 use App\Support\ExpenseCategories;
 use App\Support\Money;
 use Carbon\Carbon;
@@ -86,6 +87,7 @@ class ExpenseController extends Controller
                     fn ($participant) => $participant->payment_status !== PaymentStatus::Unpaid
                 ),
                 'payment_instructions' => $house->payment_instructions,
+                'payment_qr_url' => app(DocumentStorage::class)->paymentQrUrl($house->payment_qr_path),
                 'receipt_url' => DocumentController::expenseReceiptUrl($expense),
                 'audit_logs' => $this->auditLogPayload($expense),
                 'participants' => $expense->participants->map(function ($participant) use ($request, $membership, $membersByUserId) {

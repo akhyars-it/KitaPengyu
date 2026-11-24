@@ -29,6 +29,13 @@ final class DocumentStorage
      */
     public const ACCEPT = '.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf';
 
+    /**
+     * House Admin DuitNow / bank QR image shown to housemates when paying.
+     *
+     * @var list<string>
+     */
+    public const PAYMENT_QR_RULES = ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'];
+
     public const URL_TTL_MINUTES = 15;
 
     public function storeReceipt(UploadedFile $file): string
@@ -44,6 +51,25 @@ final class DocumentStorage
     public function storeBatchReceipt(UploadedFile $file): string
     {
         return $this->store($file, 'payment-receipts');
+    }
+
+    public function storePaymentQr(UploadedFile $file): string
+    {
+        return $this->store($file, 'payment-qrs');
+    }
+
+    /**
+     * Stable authenticated URL for the house payment QR (versioned for cache busting).
+     */
+    public function paymentQrUrl(?string $path): ?string
+    {
+        if ($path === null || $path === '') {
+            return null;
+        }
+
+        return route('house.payment-qr', [
+            'v' => substr(sha1($path), 0, 12),
+        ]);
     }
 
     public function delete(?string $path): void

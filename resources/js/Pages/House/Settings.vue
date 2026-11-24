@@ -2,13 +2,14 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import InputError from '@/Components/InputError.vue';
 import InputLabel from '@/Components/InputLabel.vue';
+import Modal from '@/Components/Modal.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import TextArea from '@/Components/TextArea.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { useAction } from '@/lib/useAction';
 import { Head, useForm } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const action = useAction();
 
@@ -20,6 +21,7 @@ const props = defineProps<{
         rental_due_date: string | null;
         number_of_rooms: number | null;
         payment_instructions: string | null;
+        payment_qr_url: string | null;
         house_code: string;
         house_code_enabled: boolean;
     };
@@ -27,6 +29,8 @@ const props = defineProps<{
 
 const copied = ref(false);
 const isEditing = ref(false);
+const enlargingQr = ref(false);
+const previewUrl = ref<string | null>(null);
 
 const form = useForm({
     name: props.houseSettings.name,
@@ -37,7 +41,32 @@ const form = useForm({
         ? String(props.houseSettings.number_of_rooms)
         : '',
     payment_instructions: props.houseSettings.payment_instructions ?? '',
+    payment_qr: null as File | null,
+    remove_payment_qr: false as boolean,
 });
+
+const displayQrUrl = computed(() => {
+    if (form.remove_payment_qr && !form.payment_qr) {
+        return null;
+    }
+
+    return previewUrl.value ?? props.houseSettings.payment_qr_url;
+});
+
+watch(
+    () => form.payment_qr,
+    (file) => {
+        if (previewUrl.value) {
+            URL.revokeObjectURL(previewUrl.value);
+            previewUrl.value = null;
+        }
+
+        if (file) {
+            previewUrl.value = URL.createObjectURL(file);
+            form.remove_payment_qr = false;
+        }
+    },
+);
 
 const copyCode = async () => {
     await navigator.clipboard.writeText(props.houseSettings.house_code);
@@ -47,7 +76,7 @@ const copyCode = async () => {
     }, 1500);
 };
 
-const cancelEdit = () => {
+const resetFormFields = () => {
     form.defaults({
         name: props.houseSettings.name,
         address: props.houseSettings.address ?? '',
@@ -57,9 +86,48 @@ const cancelEdit = () => {
             ? String(props.houseSettings.number_of_rooms)
             : '',
         payment_instructions: props.houseSettings.payment_instructions ?? '',
+        payment_qr: null,
+        remove_payment_qr: false,
     });
     form.reset();
+    if (previewUrl.value) {
+        URL.revokeObjectURL(previewUrl.value);
+        previewUrl.value = null;
+    }
+};
+
+const cancelEdit = () => {
+    resetFormFields();
     isEditing.value = false;
+};
+
+const removeQr = () => {
+    form.payment_qr = null;
+    form.remove_payment_qr = true;
+    if (previewUrl.value) {
+        URL.revokeObjectURL(previewUrl.value);
+        previewUrl.value = null;
+    }
+};
+
+const save = () => {
+    form
+        .transform((data) => ({
+            ...data,
+            remove_payment_qr: data.remove_payment_qr ? 1 : 0,
+        }))
+        .patch(route('house.update'), {
+            forceFormData: true,
+            onSuccess: () => {
+                isEditing.value = false;
+                form.payment_qr = null;
+                form.remove_payment_qr = false;
+                if (previewUrl.value) {
+                    URL.revokeObjectURL(previewUrl.value);
+                    previewUrl.value = null;
+                }
+            },
+        });
 };
 </script>
 
@@ -152,20 +220,6 @@ const cancelEdit = () => {
                                 })
                             "
                         >
-                            <svg
-                                class="h-3.5 w-3.5"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                stroke-width="1.8"
-                                aria-hidden="true"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182"
-                                />
-                            </svg>
                             Regenerate
                         </button>
                         <button
@@ -203,20 +257,6 @@ const cancelEdit = () => {
                         class="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:bg-stone-50"
                         @click="isEditing = true"
                     >
-                        <svg
-                            class="h-3.5 w-3.5"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="1.8"
-                            aria-hidden="true"
-                        >
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125"
-                            />
-                        </svg>
                         Edit settings
                     </button>
                 </div>
@@ -274,6 +314,31 @@ const cancelEdit = () => {
                             <p class="mt-2 whitespace-pre-line text-sm text-[#1C1917]">
                                 {{ form.payment_instructions || '—' }}
                             </p>
+
+                            <div
+                                v-if="houseSettings.payment_qr_url"
+                                class="mt-4 flex flex-wrap items-end gap-3"
+                            >
+                                <button
+                                    type="button"
+                                    class="inline-block rounded-xl border border-stone-200 bg-white p-3 transition hover:border-[#14532D]/40"
+                                    @click="enlargingQr = true"
+                                >
+                                    <img
+                                        :src="houseSettings.payment_qr_url"
+                                        alt="Payment QR code"
+                                        class="h-28 w-28 object-contain"
+                                    />
+                                </button>
+                                <a
+                                    :href="`${houseSettings.payment_qr_url}${houseSettings.payment_qr_url.includes('?') ? '&' : '?'}download=1`"
+                                    download="payment-qr.png"
+                                    class="inline-flex items-center rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-50"
+                                >
+                                    Download QR
+                                </a>
+                            </div>
+
                             <p class="mt-2 text-[11px] font-medium text-emerald-700/70">
                                 Shown when paying bills
                             </p>
@@ -281,16 +346,7 @@ const cancelEdit = () => {
                     </div>
                 </div>
 
-                <form
-                    v-else
-                    @submit.prevent="
-                        form.patch(route('house.update'), {
-                            onSuccess: () => {
-                                isEditing = false;
-                            },
-                        })
-                    "
-                >
+                <form v-else @submit.prevent="save">
                     <div class="space-y-5 p-6">
                         <div>
                             <InputLabel for="name" value="House name" />
@@ -335,6 +391,84 @@ const cancelEdit = () => {
                                 note).
                             </p>
                         </div>
+
+                        <div>
+                            <InputLabel value="Payment QR code (optional)" />
+                            <input
+                                id="payment_qr"
+                                type="file"
+                                accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                                class="sr-only"
+                                @change="
+                                    form.payment_qr =
+                                        ($event.target as HTMLInputElement).files?.[0] ?? null
+                                "
+                            />
+                            <label
+                                for="payment_qr"
+                                class="mt-1.5 flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-dashed border-stone-300 bg-stone-50/50 p-4 transition hover:border-[#14532D]/50 hover:bg-stone-50"
+                            >
+                                <span class="flex min-w-0 items-center gap-3">
+                                    <span
+                                        v-if="displayQrUrl"
+                                        class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-stone-200 bg-white"
+                                    >
+                                        <img
+                                            :src="displayQrUrl"
+                                            alt="Payment QR preview"
+                                            class="h-full w-full object-contain"
+                                        />
+                                    </span>
+                                    <span
+                                        v-else
+                                        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-600"
+                                        aria-hidden="true"
+                                    >
+                                        <svg
+                                            class="h-5 w-5"
+                                            viewBox="0 0 24 24"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            stroke-width="1.8"
+                                        >
+                                            <path
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"
+                                            />
+                                        </svg>
+                                    </span>
+                                    <span class="min-w-0">
+                                        <span class="block text-sm font-semibold text-[#1C1917]">
+                                            {{
+                                                form.payment_qr
+                                                    ? form.payment_qr.name
+                                                    : displayQrUrl
+                                                      ? 'Current payment QR'
+                                                      : 'Upload payment QR code'
+                                            }}
+                                        </span>
+                                        <span class="mt-0.5 block text-xs text-stone-500">
+                                            DuitNow / bank QR (JPG, PNG, or WebP · max 5 MB)
+                                        </span>
+                                    </span>
+                                </span>
+                                <span
+                                    class="shrink-0 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700"
+                                >
+                                    {{ displayQrUrl ? 'Change' : 'Browse file' }}
+                                </span>
+                            </label>
+                            <button
+                                v-if="displayQrUrl"
+                                type="button"
+                                class="mt-2 text-xs font-semibold text-rose-600 transition hover:text-rose-700"
+                                @click="removeQr"
+                            >
+                                Remove QR
+                            </button>
+                            <InputError :message="form.errors.payment_qr" />
+                        </div>
                     </div>
 
                     <div
@@ -350,5 +484,26 @@ const cancelEdit = () => {
                 </form>
             </section>
         </div>
+
+        <Modal :show="enlargingQr" max-width="sm" @close="enlargingQr = false">
+            <div class="p-6 text-center">
+                <h3 class="font-display text-lg font-bold tracking-tight text-[#1C1917]">
+                    Payment QR
+                </h3>
+                <img
+                    v-if="houseSettings.payment_qr_url"
+                    :src="houseSettings.payment_qr_url"
+                    alt="Payment QR code enlarged"
+                    class="mx-auto mt-4 max-h-80 w-auto rounded-xl border border-stone-200 bg-white p-3"
+                />
+                <button
+                    type="button"
+                    class="mt-5 inline-flex items-center rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700"
+                    @click="enlargingQr = false"
+                >
+                    Close
+                </button>
+            </div>
+        </Modal>
     </AuthenticatedLayout>
 </template>

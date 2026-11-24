@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Support\Avatars;
+use App\Support\DocumentStorage;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -53,6 +54,9 @@ class HandleInertiaRequests extends Middleware
                 'is_admin' => $membership->isAdmin(),
                 'house_code' => $membership->isAdmin() ? $membership->house->house_code : null,
                 'payment_instructions' => $membership->house->payment_instructions,
+                'payment_qr_url' => app(DocumentStorage::class)->paymentQrUrl(
+                    $membership->house->payment_qr_path,
+                ),
                 'description' => $membership->house->description,
             ] : null,
             'flash' => [
