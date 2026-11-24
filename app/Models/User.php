@@ -109,24 +109,32 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * @return list<array{id: string, message: string, expense_name: mixed, amount_sen: mixed, actor_name: mixed, created_at: string|null}>
+     * The newest unread notifications plus the total unread count, in one
+     * query: COUNT(*) OVER () gives every returned row the full total
+     * before LIMIT applies (PostgreSQL, SQLite 3.25+, MySQL 8).
+     *
+     * @return array{items: list<array{id: string, message: string, expense_name: string|null, amount_sen: int|null, actor_name: string|null, created_at: string|null}>, count: int}
      */
-    public function unreadNotificationPayload(int $limit = self::NOTIFICATION_PREVIEW_LIMIT): array
+    public function unreadNotificationSummary(int $limit = self::NOTIFICATION_PREVIEW_LIMIT): array
     {
-        return $this->unreadNotifications()
+        $rows = $this->unreadNotifications()
+            ->select('*')
+            ->selectRaw('COUNT(*) OVER () AS unread_total')
             ->latest()
             ->limit($limit)
-            ->get()
-            ->map(fn (DatabaseNotification $notification) => [
-                'id' => $notification->id,
-                'message' => $notification->data['message'] ?? '',
+            ->get();
+
+        return [
+            'items' => $rows->map(fn (DatabaseNotification $notification) => [
+                'id' => (string) $notification->id,
+                'message' => (string) ($notification->data['message'] ?? ''),
                 'expense_name' => $notification->data['expense_name'] ?? null,
                 'amount_sen' => $notification->data['amount_sen'] ?? null,
                 'actor_name' => $notification->data['actor_name'] ?? null,
                 'created_at' => $notification->created_at?->toIso8601String(),
-            ])
-            ->values()
-            ->all();
+            ])->values()->all(),
+            'count' => (int) ($rows->first()?->getAttribute('unread_total') ?? 0),
+        ];
     }
 
     public function isAnonymised(): bool

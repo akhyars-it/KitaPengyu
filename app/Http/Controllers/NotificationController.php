@@ -14,9 +14,11 @@ class NotificationController extends Controller
         /** @var User $user */
         $user = $request->user();
 
+        $notifications = $user->unreadNotificationSummary(limit: 100);
+
         return response()->json([
-            'notifications' => $user->unreadNotificationPayload(limit: 100),
-            'unread_count' => $user->unreadNotifications()->count(),
+            'notifications' => $notifications['items'],
+            'unread_count' => $notifications['count'],
         ]);
     }
 

@@ -8,8 +8,11 @@ use App\Models\Deposit;
 use App\Models\Expense;
 use App\Models\House;
 use App\Models\HouseMember;
+use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -24,13 +27,18 @@ class DashboardController extends Controller
 
         $month = $this->resolveMonth($request->string('month')->toString());
 
+        // Every member (active or left) with their user, loaded once. It
+        // feeds participant names, the housemate summary and the member count.
+        $members = $house->members()->with('user')->get();
+        $membersByUserId = $members->keyBy('user_id');
+
         $expenses = $house->expenses()
             ->where('year_month', $month)
-            ->with(['participants.user'])
+            ->with('participants')
             ->orderBy('created_at')
             ->get();
 
-        $membersByUserId = $house->members()->with('user')->get()->keyBy('user_id');
+        $this->attachParticipantUsers($expenses, $membersByUserId);
 
         $householdTotal = (int) $expenses->sum('amount_sen');
         $paidTotal = (int) $expenses->sum(
@@ -81,7 +89,7 @@ class DashboardController extends Controller
         });
 
         $housemateSummary = $membership->isAdmin()
-            ? $house->members()->with('user')->get()->map(function (HouseMember $member) use ($expenses) {
+            ? $members->map(function (HouseMember $member) use ($expenses) {
                 $shares = $expenses->flatMap(
                     fn (Expense $expense) => $expense->participants->where('user_id', $member->user_id)
                 );
@@ -134,7 +142,7 @@ class DashboardController extends Controller
                         fn ($participant) => $participant->payment_status !== PaymentStatus::Paid
                     ))
                     ->count(),
-                'member_count' => $house->activeMembers()->count(),
+                'member_count' => $members->filter(fn (HouseMember $member) => $member->isActive())->count(),
                 'members_paid_count' => collect($housemateSummary)->where('outstanding_sen', 0)->where('inactive', false)->count(),
                 'members_outstanding_count' => collect($housemateSummary)->where('outstanding_sen', '>', 0)->where('inactive', false)->count(),
             ],
@@ -145,6 +153,35 @@ class DashboardController extends Controller
                 ? (int) $heldDeposits->sum($netHeld)
                 : 0,
         ]);
+    }
+
+    /**
+     * Give each share its user from the already-loaded members instead of
+     * querying users again. Any share whose user is not a member of this
+     * house (possible in data from before custom splits were restricted) is
+     * loaded in one extra query rather than breaking the page.
+     *
+     * @param  EloquentCollection<int, Expense>  $expenses
+     * @param  Collection<int, HouseMember>  $membersByUserId
+     */
+    private function attachParticipantUsers(EloquentCollection $expenses, Collection $membersByUserId): void
+    {
+        $shares = $expenses->flatMap(fn (Expense $expense) => $expense->participants);
+
+        $missingIds = $shares->pluck('user_id')->unique()
+            ->reject(fn (int $userId) => $membersByUserId->has($userId))
+            ->values();
+        $outsiders = $missingIds->isEmpty()
+            ? collect()
+            : User::query()->whereIn('id', $missingIds)->get()->keyBy('id');
+
+        foreach ($shares as $share) {
+            $user = $membersByUserId->get($share->user_id)->user ?? $outsiders->get($share->user_id);
+
+            if ($user !== null) {
+                $share->setRelation('user', $user);
+            }
+        }
     }
 
     private function resolveMonth(string $month): string

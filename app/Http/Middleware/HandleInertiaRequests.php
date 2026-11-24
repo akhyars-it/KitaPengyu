@@ -33,6 +33,7 @@ class HandleInertiaRequests extends Middleware
         $user = $request->user();
         $user?->loadMissing('activeMembership.house');
         $membership = $user?->activeMembership;
+        $notifications = $user?->unreadNotificationSummary() ?? ['items' => [], 'count' => 0];
 
         return [
             ...parent::share($request),
@@ -56,8 +57,8 @@ class HandleInertiaRequests extends Middleware
             'flash' => [
                 'status' => $request->session()->get('status'),
             ],
-            'unread_notifications' => $user?->unreadNotificationPayload() ?? [],
-            'unread_notifications_count' => $user?->unreadNotifications()->count() ?? 0,
+            'unread_notifications' => $notifications['items'],
+            'unread_notifications_count' => $notifications['count'],
         ];
     }
 }
