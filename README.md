@@ -715,6 +715,7 @@ Environment variables in `.env.example`:
 | `BCRYPT_ROUNDS` | `12` | |
 | `LOG_CHANNEL` / `LOG_STACK` / `LOG_LEVEL` | `stack` / `single` / `debug` | |
 | `DB_CONNECTION` | `sqlite` | Use `pgsql` in production (MySQL is not supported) |
+| `DB_PERSISTENT` | `false` | `true` in production adds `PDO::ATTR_PERSISTENT` to the `pgsql` connection, so each FrankenPHP thread reuses its database connection instead of a new TCP + TLS + auth handshake per request. Only with Supabase's **session** pooler (port 5432), never transaction mode (6543). Ignored by SQLite. |
 | `SESSION_DRIVER` | `database` | Requires the `sessions` migration |
 | `SESSION_LIFETIME` | `120` | Minutes |
 | `BROADCAST_CONNECTION` | `log` | No broadcast feature is implemented |
@@ -795,6 +796,9 @@ Production runs on Railway with **PostgreSQL** (required) and an S3-compatible p
    - Check it after deploying by triggering a password reset for a test account and watching `railway logs` for errors.
 4. **Storage.** Railway's filesystem is wiped on every deploy, so nothing persistent may live on local disk. Receipts, proofs and profile pictures all go to the bucket; `storage:link` is not needed. Keep the bucket private.
 5. **HTTPS and proxy.** Railway terminates TLS. `bootstrap/app.php` trusts the forwarded headers and `AppServiceProvider` forces https URLs in production.
+   - **Security headers:** `App\Http\Middleware\SecurityHeaders` (web group) adds `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'` (appended to any existing policy), `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `Permissions-Policy: camera=(), microphone=(), geolocation=()`. `Strict-Transport-Security: max-age=31536000; includeSubDomains` is only sent over HTTPS or in production, so local HTTP development is unaffected. It also strips `X-Powered-By`.
+   - **`php.ini`:** Railpack replaces its default `php.ini` with a project-root `php.ini`, without merging. Ours is Railpack's full default with only `expose_php = Off`. Keep the rest, and re-copy Railpack's current default when upgrading.
+   - **Runtime:** Railpack runs FrankenPHP in classic `php_server` mode (not Octane) with a few long-lived PHP threads, which is what lets `DB_PERSISTENT=true` reuse connections.
 6. **Caches** on boot of the web service, after migrations:
 
 ```sh

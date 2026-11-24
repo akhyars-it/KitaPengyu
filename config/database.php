@@ -97,6 +97,14 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            // DB_PERSISTENT=true reuses one connection per PHP worker thread
+            // (FrankenPHP keeps threads alive between requests), skipping the
+            // per-request TCP + TLS + auth handshake with the Supabase pooler.
+            // Requires the session pooler (port 5432), not transaction mode
+            // (6543). Off by default, so local, test and CLI runs are unchanged.
+            'options' => filter_var(env('DB_PERSISTENT', false), FILTER_VALIDATE_BOOL)
+                ? [PDO::ATTR_PERSISTENT => true]
+                : [],
         ],
 
         'sqlsrv' => [

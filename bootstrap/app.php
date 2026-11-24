@@ -4,6 +4,7 @@ use App\Http\Middleware\EnsureActiveHouse;
 use App\Http\Middleware\EnsureHouseAdmin;
 use App\Http\Middleware\EnsureNoActiveHouse;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -28,10 +29,17 @@ return Application::configure(basePath: dirname(__DIR__))
                 | Request::HEADER_X_FORWARDED_PROTO,
         );
 
-        $middleware->web(append: [
-            HandleInertiaRequests::class,
-            AddLinkHeadersForPreloadedAssets::class,
-        ]);
+        $middleware->web(
+            // Outermost in the web group, so it also wraps responses that
+            // earlier middleware short-circuit (e.g. auth redirects).
+            prepend: [
+                SecurityHeaders::class,
+            ],
+            append: [
+                HandleInertiaRequests::class,
+                AddLinkHeadersForPreloadedAssets::class,
+            ],
+        );
 
         $middleware->alias([
             'house.active' => EnsureActiveHouse::class,
