@@ -9,14 +9,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'payment_id',
     'expense_participant_id',
-    'allocated_amount',
+    'allocated_amount_sen',
 ])]
 class PaymentAllocation extends Model
 {
     protected function casts(): array
     {
         return [
-            'allocated_amount' => 'decimal:2',
+            'allocated_amount_sen' => 'integer',
         ];
     }
 

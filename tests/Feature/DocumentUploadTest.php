@@ -304,7 +304,7 @@ class DocumentUploadTest extends TestCase
         $participant = $expense->participants()->first();
         $participant->update(['payment_proof_path' => 'proofs/p.jpg']);
         $payment = Payment::query()->create([
-            'user_id' => $admin->id, 'house_id' => $house->id, 'amount' => '20.00',
+            'user_id' => $admin->id, 'house_id' => $house->id, 'amount_sen' => 2000,
             'receipt_path' => 'payment-receipts/r.jpg', 'paid_at' => now(),
         ]);
 

@@ -24,6 +24,7 @@ class ExpenseService
         private SplitCalculator $splits,
         private DocumentStorage $documents,
         private AuditLogger $audit,
+        private PaymentReconciler $reconciler,
     ) {}
 
     /**
@@ -306,11 +307,8 @@ class ExpenseService
             return;
         }
 
-        $payment->update([
-            'amount' => Money::fromSen((int) $remaining->sum(
-                fn (PaymentAllocation $item) => Money::toSen((string) $item->allocated_amount),
-            )),
-        ]);
+        $payment->update(['amount_sen' => (int) $remaining->sum('allocated_amount_sen')]);
+        $this->reconciler->assertBalanced($payment);
     }
 
     public function markInactivePaid(ExpenseParticipant $participant, User $admin, House $house): void

@@ -6,6 +6,11 @@ use InvalidArgumentException;
 
 final class Money
 {
+    /**
+     * Largest amount accepted from users: RM1,000,000.00.
+     */
+    public const MAX_SEN = 100_000_000;
+
     public static function toSen(string $amount): int
     {
         $amount = trim($amount);

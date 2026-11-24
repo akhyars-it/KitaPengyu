@@ -90,14 +90,14 @@ class BatchPaymentTest extends TestCase
         $this->assertNotNull($payment);
         $this->assertSame($ali->id, $payment->user_id);
         $this->assertSame($house->id, $payment->house_id);
-        $this->assertSame('65.50', $payment->amount);
+        $this->assertSame(6550, $payment->amount_sen);
         $this->assertSame('Maybank transfer', $payment->notes);
         $this->assertNotNull($payment->paid_at);
         $this->assertStringStartsWith('payment-receipts/', $payment->receipt_path);
         Storage::disk(DocumentStorage::DISK)->assertExists($payment->receipt_path);
 
         $this->assertSame(2, PaymentAllocation::query()->count());
-        $this->assertSame('25.50', $wifi->fresh()->paymentAllocation->allocated_amount);
+        $this->assertSame(2550, $wifi->fresh()->paymentAllocation->allocated_amount_sen);
         $this->assertSame(PaymentStatus::PendingVerification, $wifi->fresh()->payment_status);
         $this->assertSame(PaymentStatus::PendingVerification, $water->fresh()->payment_status);
         $this->assertNull($wifi->fresh()->verified_by);
@@ -203,7 +203,7 @@ class BatchPaymentTest extends TestCase
 
         $this->assertSame(PaymentStatus::PendingVerification, $share->fresh()->payment_status);
         $this->assertSame(1, PaymentAllocation::query()->where('expense_participant_id', $share->id)->count());
-        $this->assertSame('25.50', Payment::query()->sole()->amount);
+        $this->assertSame(2550, Payment::query()->sole()->amount_sen);
     }
 
     public function test_rejecting_one_share_of_a_batch_keeps_the_rest_and_recalculates_the_total(): void
@@ -215,12 +215,12 @@ class BatchPaymentTest extends TestCase
 
         $this->payBatch($ali, [$rent->id, $wifi->id]);
         $payment = Payment::query()->sole();
-        $this->assertSame('533.33', $payment->amount);
+        $this->assertSame(53333, $payment->amount_sen);
 
         $this->actingAs($admin)->post(route('payments.reject', $wifi))->assertSessionHasNoErrors();
 
         $payment->refresh();
-        $this->assertSame('500.00', $payment->amount);
+        $this->assertSame(50000, $payment->amount_sen);
         $this->assertSame([$rent->id], $payment->paymentAllocations()->pluck('expense_participant_id')->all());
         $this->assertSame($payment->receipt_path, $rent->fresh()->payment_proof_path);
         Storage::disk(DocumentStorage::DISK)->assertExists($payment->receipt_path);
@@ -280,10 +280,10 @@ class BatchPaymentTest extends TestCase
 
         // Data shape left behind by reject() before the fix.
         $stale = Payment::query()->create([
-            'user_id' => $ali->id, 'house_id' => $house->id, 'amount' => '10.00',
+            'user_id' => $ali->id, 'house_id' => $house->id, 'amount_sen' => 1000,
             'receipt_path' => 'payment-receipts/old.jpg', 'paid_at' => now(),
         ]);
-        $stale->paymentAllocations()->create(['expense_participant_id' => $share->id, 'allocated_amount' => '10.00']);
+        $stale->paymentAllocations()->create(['expense_participant_id' => $share->id, 'allocated_amount_sen' => 1000]);
 
         $this->payBatch($ali, [$share->id])->assertSessionHasNoErrors();
 

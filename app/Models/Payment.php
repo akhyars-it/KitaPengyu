@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'user_id',
     'house_id',
-    'amount',
+    'amount_sen',
     'receipt_path',
     'notes',
     'paid_at',
@@ -20,7 +20,7 @@ class Payment extends Model
     protected function casts(): array
     {
         return [
-            'amount' => 'decimal:2',
+            'amount_sen' => 'integer',
             'paid_at' => 'datetime',
         ];
     }

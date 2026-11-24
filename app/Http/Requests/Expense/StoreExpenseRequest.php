@@ -4,6 +4,7 @@ namespace App\Http\Requests\Expense;
 
 use App\Enums\SplitMethod;
 use App\Models\Expense;
+use App\Rules\RinggitAmount;
 use App\Services\SplitCalculator;
 use App\Support\DocumentStorage;
 use App\Support\ExpenseCategories;
@@ -27,7 +28,7 @@ class StoreExpenseRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'category' => ['required', 'string', Rule::in(ExpenseCategories::all())],
-            'amount' => ['required', 'string', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'amount' => ['required', 'string', new RinggitAmount],
             'year_month' => ['required', 'date_format:Y-m'],
             'description' => ['nullable', 'string', 'max:2000'],
             'due_date' => ['nullable', 'date'],
@@ -36,7 +37,7 @@ class StoreExpenseRequest extends FormRequest
             'responsible_user_ids' => ['required', 'array', 'min:1'],
             'responsible_user_ids.*' => ['integer'],
             'custom_amounts' => ['nullable', 'array'],
-            'custom_amounts.*' => ['nullable', 'string', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'custom_amounts.*' => ['nullable', 'string', new RinggitAmount],
             'percentages' => ['required_if:split_method,percentage', 'nullable', 'array'],
             'percentages.*' => ['nullable', 'regex:/^\d+(\.\d{1,2})?$/'],
             'receipt' => DocumentStorage::RULES,
@@ -149,8 +150,6 @@ class StoreExpenseRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'custom_amounts.*.regex' => 'Enter each amount in ringgit with up to two decimal places.',
-            'amount.regex' => 'Enter a valid ringgit amount with up to two decimal places.',
             'percentages.*.regex' => 'Percentages must be numbers with up to two decimal places.',
             'percentages.required_if' => 'Enter a percentage for each responsible housemate.',
             'recurrence_day_of_month.required_if' => 'Enter the day of the month this bill should recur.',

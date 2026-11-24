@@ -12,8 +12,8 @@ use App\Notifications\PaymentPendingNotification;
 use App\Notifications\PaymentRejectedNotification;
 use App\Services\AuditLogger;
 use App\Services\ExpenseService;
+use App\Services\PaymentReconciler;
 use App\Support\DocumentStorage;
-use App\Support\Money;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -68,7 +68,7 @@ class PaymentController extends Controller
         ]);
     }
 
-    public function store(Request $request, ExpenseService $expenses): RedirectResponse
+    public function store(Request $request, ExpenseService $expenses, PaymentReconciler $reconciler): RedirectResponse
     {
         $validated = $request->validate([
             'expense_participant_ids' => ['required', 'array', 'min:1'],
@@ -86,7 +86,7 @@ class PaymentController extends Controller
         $receiptPath = $this->documents->storeBatchReceipt($request->file('receipt'));
 
         try {
-            $shares = DB::transaction(function () use ($request, $house, $shareIds, $receiptPath, $validated, $expenses) {
+            $shares = DB::transaction(function () use ($request, $house, $shareIds, $receiptPath, $validated, $expenses, $reconciler) {
                 // Re-read under lock: a double submit or a parallel mark-paid
                 // must see the first request's changes, not stale rows.
                 $shares = $this->payableShares($request, $house, $shareIds, lock: true);
@@ -100,7 +100,7 @@ class PaymentController extends Controller
                 $payment = Payment::query()->create([
                     'user_id' => $request->user()->id,
                     'house_id' => $house?->id,
-                    'amount' => Money::fromSen((int) $shares->sum('amount_sen')),
+                    'amount_sen' => (int) $shares->sum('amount_sen'),
                     'receipt_path' => $receiptPath,
                     'notes' => $validated['notes'] ?? null,
                     'paid_at' => now(),
@@ -109,7 +109,7 @@ class PaymentController extends Controller
                 foreach ($shares as $share) {
                     $payment->paymentAllocations()->create([
                         'expense_participant_id' => $share->id,
-                        'allocated_amount' => Money::fromSen($share->amount_sen),
+                        'allocated_amount_sen' => $share->amount_sen,
                     ]);
 
                     $share->update([
@@ -122,6 +122,8 @@ class PaymentController extends Controller
 
                     $this->audit->paymentPending($share, $request->user());
                 }
+
+                $reconciler->assertBalanced($payment);
 
                 return $shares;
             });

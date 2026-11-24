@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Deposit;
 
+use App\Rules\RinggitAmount;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -18,18 +19,8 @@ class StoreDepositDeductionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'amount' => ['required', 'string', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'amount' => ['required', 'string', new RinggitAmount],
             'description' => ['required', 'string', 'max:255'],
-        ];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    public function messages(): array
-    {
-        return [
-            'amount.regex' => 'Enter a valid ringgit amount with up to two decimal places.',
         ];
     }
 }
