@@ -12,6 +12,7 @@ use App\Support\Money;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -89,12 +90,6 @@ class DepositController extends Controller
     {
         $this->assertHouseDeposit($request, $deposit);
 
-        if (! $deposit->isHeld()) {
-            throw ValidationException::withMessages([
-                'deposit' => 'Deductions are frozen after a deposit is refunded or forfeited.',
-            ]);
-        }
-
         $amountSen = Money::toSen($request->string('amount')->toString());
 
         if ($amountSen < 1) {
@@ -103,16 +98,28 @@ class DepositController extends Controller
             ]);
         }
 
-        if ($amountSen > $deposit->netRefundableSen()) {
-            throw ValidationException::withMessages([
-                'amount' => 'Deduction cannot exceed the remaining refundable amount.',
-            ]);
-        }
+        DB::transaction(function () use ($deposit, $amountSen, $request): void {
+            // Lock the deposit so parallel deductions or a refund cannot both
+            // pass the checks below against the same remaining balance.
+            $locked = Deposit::query()->whereKey($deposit->id)->lockForUpdate()->firstOrFail();
 
-        $deposit->deductions()->create([
-            'amount_sen' => $amountSen,
-            'description' => $request->string('description')->toString(),
-        ]);
+            if (! $locked->isHeld()) {
+                throw ValidationException::withMessages([
+                    'deposit' => 'Deductions are frozen after a deposit is refunded or forfeited.',
+                ]);
+            }
+
+            if ($amountSen > $locked->netRefundableSen()) {
+                throw ValidationException::withMessages([
+                    'amount' => 'Deduction cannot exceed the remaining refundable amount.',
+                ]);
+            }
+
+            $locked->deductions()->create([
+                'amount_sen' => $amountSen,
+                'description' => $request->string('description')->toString(),
+            ]);
+        });
 
         return back()->with('status', 'Deduction recorded.');
     }
@@ -156,17 +163,17 @@ class DepositController extends Controller
         $this->assertHouseDeposit($request, $deposit);
         abort_unless($request->attributes->get('membership')->isAdmin(), 403);
 
-        if (! $deposit->isHeld()) {
-            throw ValidationException::withMessages([
-                'deposit' => 'Only held deposits can be refunded or forfeited.',
-            ]);
-        }
+        DB::transaction(function () use ($deposit, $status): void {
+            $locked = Deposit::query()->whereKey($deposit->id)->lockForUpdate()->firstOrFail();
 
-        $deposit->loadMissing('deductions');
+            if (! $locked->isHeld()) {
+                throw ValidationException::withMessages([
+                    'deposit' => 'Only held deposits can be refunded or forfeited.',
+                ]);
+            }
 
-        $deposit->update([
-            'status' => $status,
-        ]);
+            $locked->update(['status' => $status]);
+        });
     }
 
     private function assertHouseDeposit(Request $request, Deposit $deposit): void

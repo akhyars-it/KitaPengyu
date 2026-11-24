@@ -16,6 +16,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use Throwable;
 
 class ExpenseService
 {
@@ -76,12 +77,6 @@ class ExpenseService
         array $customAmounts = [],
         array $percentages = [],
     ): Expense {
-        if ($expense->isLocked()) {
-            throw ValidationException::withMessages([
-                'expense' => 'This expense cannot be edited because a payment has already been made.',
-            ]);
-        }
-
         $this->assertActiveMembers($house, $responsibleUserIds);
 
         $amountSen = $attributes['amount_sen'];
@@ -90,30 +85,37 @@ class ExpenseService
             ? $this->assignedPercentages($responsibleUserIds, $percentages)
             : [];
         $shares = $this->shares($method, $amountSen, $responsibleUserIds, $admin->id, $customAmounts, $percentages);
-        $previousAmountSen = $expense->amount_sen;
-        $previousMethod = $expense->split_method;
 
-        return DB::transaction(function () use ($expense, $admin, $attributes, $shares, $percentages, $previousAmountSen, $previousMethod) {
-            $expense->update($attributes);
-            $expense->participants()->delete();
-            $this->syncParticipants($expense, $shares, $percentages);
+        return DB::transaction(function () use ($expense, $admin, $attributes, $shares, $percentages) {
+            // Lock the expense and its shares, then re-check: a housemate may
+            // have submitted a payment since the policy check ran.
+            $locked = $this->lockUnlockedExpense(
+                $expense,
+                'This expense cannot be edited because a payment has already been made.',
+            );
+            $previousAmountSen = $locked->amount_sen;
+            $previousMethod = $locked->split_method;
 
-            $expense = $expense->refresh();
-            $this->audit->expenseUpdated($expense, $admin, $previousAmountSen, $previousMethod);
+            $locked->update($attributes);
+            $locked->participants()->delete();
+            $this->syncParticipants($locked, $shares, $percentages);
 
-            return $expense;
+            $locked->refresh();
+            $this->audit->expenseUpdated($locked, $admin, $previousAmountSen, $previousMethod);
+            $expense->setRawAttributes($locked->getAttributes(), true);
+
+            return $locked;
         });
     }
 
     public function delete(Expense $expense): void
     {
-        if ($expense->isLocked()) {
-            throw ValidationException::withMessages([
-                'expense' => 'This expense cannot be deleted because a payment has already been made.',
-            ]);
-        }
-
-        $expense->delete();
+        DB::transaction(function () use ($expense): void {
+            $this->lockUnlockedExpense(
+                $expense,
+                'This expense cannot be deleted because a payment has already been made.',
+            )->delete();
+        });
     }
 
     public function markPaid(ExpenseParticipant $participant, User $user, ?UploadedFile $paymentProof = null): void
@@ -121,67 +123,77 @@ class ExpenseService
         abort_unless($participant->user_id === $user->id, 403);
         abort_unless($user->activeMembership?->house_id === $participant->expense->house_id, 403);
 
-        if ($participant->payment_status !== PaymentStatus::Unpaid) {
-            throw ValidationException::withMessages([
-                'payment' => 'This share is not waiting to be marked as paid.',
-            ]);
+        $this->assertStatus($participant, PaymentStatus::Unpaid, 'This share is not waiting to be marked as paid.');
+
+        // Upload outside the transaction so the row lock is held briefly.
+        $newProof = $paymentProof !== null ? $this->documents->storeProof($paymentProof) : null;
+        $replacedProof = null;
+
+        try {
+            DB::transaction(function () use ($participant, $user, $newProof, &$replacedProof): void {
+                $locked = $this->lockParticipant($participant);
+                $this->assertStatus($locked, PaymentStatus::Unpaid, 'This share is not waiting to be marked as paid.');
+
+                $payload = [
+                    'payment_status' => PaymentStatus::PendingVerification,
+                    'paid_at' => now(),
+                    'verified_by' => null,
+                    'verified_at' => null,
+                ];
+
+                if ($newProof !== null) {
+                    $replacedProof = $this->exclusivelyOwnedProof($locked);
+                    $payload['payment_proof_path'] = $newProof;
+                }
+
+                $locked->update($payload);
+                $this->audit->paymentPending($locked, $user);
+                $participant->setRawAttributes($locked->getAttributes(), true);
+            });
+        } catch (Throwable $exception) {
+            $this->documents->delete($newProof);
+
+            throw $exception;
         }
 
-        $payload = [
-            'payment_status' => PaymentStatus::PendingVerification,
-            'paid_at' => now(),
-            'verified_by' => null,
-            'verified_at' => null,
-        ];
-
-        if ($paymentProof !== null) {
-            $payload['payment_proof_path'] = $this->documents->storeProof(
-                $paymentProof,
-                $this->exclusivelyOwnedProof($participant),
-            );
-        }
-
-        $participant->update($payload);
-        $this->audit->paymentPending($participant, $user);
+        $this->documents->delete($replacedProof);
     }
 
     public function confirm(ExpenseParticipant $participant, User $admin): void
     {
-        if ($participant->payment_status !== PaymentStatus::PendingVerification) {
-            throw ValidationException::withMessages([
-                'payment' => 'Only pending payments can be confirmed.',
-            ]);
-        }
+        DB::transaction(function () use ($participant, $admin): void {
+            $locked = $this->lockParticipant($participant);
+            $this->assertStatus($locked, PaymentStatus::PendingVerification, 'Only pending payments can be confirmed.');
 
-        $participant->update([
-            'payment_status' => PaymentStatus::Paid,
-            'verified_by' => $admin->id,
-            'verified_at' => now(),
-        ]);
-        $this->audit->paymentConfirmed($participant, $admin);
+            $locked->update([
+                'payment_status' => PaymentStatus::Paid,
+                'verified_by' => $admin->id,
+                'verified_at' => now(),
+            ]);
+            $this->audit->paymentConfirmed($locked, $admin);
+            $participant->setRawAttributes($locked->getAttributes(), true);
+        });
     }
 
     public function reject(ExpenseParticipant $participant, User $admin): void
     {
-        if ($participant->payment_status !== PaymentStatus::PendingVerification) {
-            throw ValidationException::withMessages([
-                'payment' => 'Only pending payments can be rejected.',
-            ]);
-        }
-
         DB::transaction(function () use ($participant, $admin): void {
-            $this->releaseAllocation($participant);
+            $locked = $this->lockParticipant($participant);
+            $this->assertStatus($locked, PaymentStatus::PendingVerification, 'Only pending payments can be rejected.');
+
+            $this->releaseAllocation($locked);
 
             // Only unlink the proof: a batch receipt is shared with other
             // shares and the payment row, so the file itself must stay.
-            $participant->update([
+            $locked->update([
                 'payment_status' => PaymentStatus::Unpaid,
                 'paid_at' => null,
                 'verified_by' => null,
                 'verified_at' => null,
                 'payment_proof_path' => null,
             ]);
-            $this->audit->paymentRejected($participant, $admin);
+            $this->audit->paymentRejected($locked, $admin);
+            $participant->setRawAttributes($locked->getAttributes(), true);
         });
     }
 
@@ -190,12 +202,13 @@ class ExpenseService
      *
      * The parent payment's total is recalculated from what is left, and a
      * payment that no longer covers any share is removed. Receipt files are
-     * never deleted here.
+     * never deleted here. Call inside a transaction.
      */
     public function releaseAllocation(ExpenseParticipant $participant): void
     {
         $allocation = PaymentAllocation::query()
             ->where('expense_participant_id', $participant->id)
+            ->lockForUpdate()
             ->first();
 
         if ($allocation === null) {
@@ -226,26 +239,68 @@ class ExpenseService
 
     public function markInactivePaid(ExpenseParticipant $participant, User $admin, House $house): void
     {
-        if ($participant->payment_status !== PaymentStatus::Unpaid) {
-            throw ValidationException::withMessages([
-                'payment' => 'Only unpaid inactive shares can be marked paid for record-keeping.',
+        DB::transaction(function () use ($participant, $admin, $house): void {
+            $locked = $this->lockParticipant($participant);
+            $this->assertStatus(
+                $locked,
+                PaymentStatus::Unpaid,
+                'Only unpaid inactive shares can be marked paid for record-keeping.',
+            );
+
+            $membership = $house->members()
+                ->where('user_id', $locked->user_id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($membership === null || $membership->isActive()) {
+                throw ValidationException::withMessages([
+                    'payment' => 'This housemate is still active. They must mark the share as paid themselves.',
+                ]);
+            }
+
+            $locked->update([
+                'payment_status' => PaymentStatus::Paid,
+                'paid_at' => now(),
+                'verified_by' => $admin->id,
+                'verified_at' => now(),
             ]);
+            $participant->setRawAttributes($locked->getAttributes(), true);
+        });
+    }
+
+    /**
+     * Re-read a share under a row lock. Callers must check its status on the
+     * returned copy, never on the possibly stale model they were given.
+     */
+    private function lockParticipant(ExpenseParticipant $participant): ExpenseParticipant
+    {
+        $locked = ExpenseParticipant::query()->whereKey($participant->id)->lockForUpdate()->firstOrFail();
+        $locked->setRelation('expense', $participant->expense);
+
+        return $locked;
+    }
+
+    private function assertStatus(ExpenseParticipant $participant, PaymentStatus $expected, string $message): void
+    {
+        if ($participant->payment_status !== $expected) {
+            throw ValidationException::withMessages(['payment' => $message]);
+        }
+    }
+
+    /**
+     * Lock an expense and all of its shares, and refuse if any share has
+     * moved past unpaid. Call inside a transaction.
+     */
+    private function lockUnlockedExpense(Expense $expense, string $message): Expense
+    {
+        $locked = Expense::query()->whereKey($expense->id)->lockForUpdate()->firstOrFail();
+        $shares = $locked->participants()->lockForUpdate()->get();
+
+        if ($shares->contains(fn (ExpenseParticipant $share) => $share->payment_status !== PaymentStatus::Unpaid)) {
+            throw ValidationException::withMessages(['expense' => $message]);
         }
 
-        $membership = $house->members()->where('user_id', $participant->user_id)->first();
-
-        if ($membership === null || $membership->isActive()) {
-            throw ValidationException::withMessages([
-                'payment' => 'This housemate is still active. They must mark the share as paid themselves.',
-            ]);
-        }
-
-        $participant->update([
-            'payment_status' => PaymentStatus::Paid,
-            'paid_at' => now(),
-            'verified_by' => $admin->id,
-            'verified_at' => now(),
-        ]);
+        return $locked;
     }
 
     /**

@@ -14,12 +14,15 @@ use App\Services\AuditLogger;
 use App\Services\ExpenseService;
 use App\Support\DocumentStorage;
 use App\Support\Money;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class PaymentController extends Controller
 {
@@ -79,57 +82,56 @@ class PaymentController extends Controller
         /** @var House|null $house */
         $house = $request->attributes->get('house');
 
-        $shares = ExpenseParticipant::query()
-            ->whereIn('id', $validated['expense_participant_ids'])
-            ->where('user_id', $request->user()->id)
-            ->where('payment_status', PaymentStatus::Unpaid)
-            ->when(
-                $house !== null,
-                fn ($query) => $query->whereHas('expense', fn ($expense) => $expense->where('house_id', $house->id)),
-            )
-            ->get();
-
-        if ($shares->count() !== count($validated['expense_participant_ids'])) {
-            throw ValidationException::withMessages([
-                'expense_participant_ids' => 'One or more selected expenses cannot be paid.',
-            ]);
-        }
+        $shareIds = $validated['expense_participant_ids'];
+        $this->payableShares($request, $house, $shareIds); // fail fast before uploading
 
         $receiptPath = $request->file('receipt')->store('payment-receipts', 's3');
 
-        DB::transaction(function () use ($request, $house, $shares, $receiptPath, $validated, $expenses): void {
-            foreach ($shares as $share) {
-                // An unpaid share cannot belong to a live payment. Clear any
-                // allocation left over from a rejection made before this fix.
-                $expenses->releaseAllocation($share);
-            }
+        try {
+            $shares = DB::transaction(function () use ($request, $house, $shareIds, $receiptPath, $validated, $expenses) {
+                // Re-read under lock: a double submit or a parallel mark-paid
+                // must see the first request's changes, not stale rows.
+                $shares = $this->payableShares($request, $house, $shareIds, lock: true);
 
-            $payment = Payment::query()->create([
-                'user_id' => $request->user()->id,
-                'house_id' => $house?->id,
-                'amount' => Money::fromSen((int) $shares->sum('amount_sen')),
-                'receipt_path' => $receiptPath,
-                'notes' => $validated['notes'] ?? null,
-                'paid_at' => now(),
-            ]);
+                foreach ($shares as $share) {
+                    // An unpaid share cannot belong to a live payment. Clear any
+                    // allocation left over from a rejection made before this fix.
+                    $expenses->releaseAllocation($share);
+                }
 
-            foreach ($shares as $share) {
-                $payment->paymentAllocations()->create([
-                    'expense_participant_id' => $share->id,
-                    'allocated_amount' => Money::fromSen($share->amount_sen),
-                ]);
-
-                $share->update([
-                    'payment_status' => PaymentStatus::PendingVerification,
+                $payment = Payment::query()->create([
+                    'user_id' => $request->user()->id,
+                    'house_id' => $house?->id,
+                    'amount' => Money::fromSen((int) $shares->sum('amount_sen')),
+                    'receipt_path' => $receiptPath,
+                    'notes' => $validated['notes'] ?? null,
                     'paid_at' => now(),
-                    'payment_proof_path' => $receiptPath,
-                    'verified_by' => null,
-                    'verified_at' => null,
                 ]);
 
-                $this->audit->paymentPending($share, $request->user());
-            }
-        });
+                foreach ($shares as $share) {
+                    $payment->paymentAllocations()->create([
+                        'expense_participant_id' => $share->id,
+                        'allocated_amount' => Money::fromSen($share->amount_sen),
+                    ]);
+
+                    $share->update([
+                        'payment_status' => PaymentStatus::PendingVerification,
+                        'paid_at' => now(),
+                        'payment_proof_path' => $receiptPath,
+                        'verified_by' => null,
+                        'verified_at' => null,
+                    ]);
+
+                    $this->audit->paymentPending($share, $request->user());
+                }
+
+                return $shares;
+            });
+        } catch (Throwable $exception) {
+            Storage::disk('s3')->delete($receiptPath);
+
+            throw $exception;
+        }
 
         foreach ($shares as $share) {
             $this->notifyHouseAdmin($share, new PaymentPendingNotification($share, $request->user()));
@@ -179,6 +181,36 @@ class PaymentController extends Controller
         $expenses->markInactivePaid($participant, $request->user(), $request->attributes->get('house'));
 
         return back()->with('status', 'Inactive share marked as paid.');
+    }
+
+    /**
+     * The requested shares, provided every one is the caller's own unpaid
+     * share in this house.
+     *
+     * @param  list<int>  $shareIds
+     * @return Collection<int, ExpenseParticipant>
+     */
+    private function payableShares(Request $request, ?House $house, array $shareIds, bool $lock = false): Collection
+    {
+        $shares = ExpenseParticipant::query()
+            ->whereIn('id', $shareIds)
+            ->where('user_id', $request->user()->id)
+            ->where('payment_status', PaymentStatus::Unpaid)
+            ->when(
+                $house !== null,
+                fn ($query) => $query->whereHas('expense', fn ($expense) => $expense->where('house_id', $house->id)),
+            )
+            ->when($lock, fn ($query) => $query->lockForUpdate())
+            ->orderBy('id')
+            ->get();
+
+        if ($shares->count() !== count($shareIds)) {
+            throw ValidationException::withMessages([
+                'expense_participant_ids' => 'One or more selected expenses cannot be paid.',
+            ]);
+        }
+
+        return $shares;
     }
 
     private function notifyHouseAdmin(ExpenseParticipant $participant, PaymentPendingNotification $notification): void

@@ -22,6 +22,13 @@ final class DocumentStorage
         return $this->store($file, 'proofs', $replacing);
     }
 
+    public function delete(?string $path): void
+    {
+        if ($path !== null && $path !== '') {
+            Storage::disk(self::DISK)->delete($path);
+        }
+    }
+
     public function temporaryUrl(?string $path): ?string
     {
         if ($path === null || $path === '') {
