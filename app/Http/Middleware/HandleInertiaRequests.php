@@ -57,6 +57,7 @@ class HandleInertiaRequests extends Middleware
                 'status' => $request->session()->get('status'),
             ],
             'unread_notifications' => $user?->unreadNotificationPayload() ?? [],
+            'unread_notifications_count' => $user?->unreadNotifications()->count() ?? 0,
         ];
     }
 }

@@ -14,9 +14,14 @@ const house = computed(() => page.props.house);
 const user = computed(() => page.props.auth.user);
 const status = computed(() => page.props.flash?.status);
 const unreadNotifications = computed(() => page.props.unread_notifications ?? []);
+const unreadCount = computed(() => page.props.unread_notifications_count ?? unreadNotifications.value.length);
 
 const markAsRead = (id: string) => {
-    router.post(route('notifications.read', id));
+    router.post(route('notifications.read', id), {}, { preserveScroll: true });
+};
+
+const markAllAsRead = () => {
+    router.post(route('notifications.read-all'), {}, { preserveScroll: true });
 };
 </script>
 
@@ -112,10 +117,10 @@ const markAsRead = (id: string) => {
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" />
                                     </svg>
                                     <span
-                                        v-if="unreadNotifications.length"
+                                        v-if="unreadCount"
                                         class="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white"
                                     >
-                                        {{ unreadNotifications.length }}
+                                        {{ unreadCount > 99 ? '99+' : unreadCount }}
                                     </span>
                                 </summary>
                                 <div
@@ -127,7 +132,7 @@ const markAsRead = (id: string) => {
                                             v-if="unreadNotifications.length"
                                             type="button"
                                             class="text-xs font-medium text-slate-500 hover:text-slate-900"
-                                            @click="unreadNotifications.forEach((notification) => markAsRead(notification.id))"
+                                            @click="markAllAsRead"
                                         >
                                             Mark all as read
                                         </button>

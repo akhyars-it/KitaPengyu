@@ -49,7 +49,7 @@ class PaymentController extends Controller
             'month' => $participant->expense->year_month,
             'amount_sen' => $participant->amount_sen,
             'status' => $participant->payment_status->value,
-            'payment_proof_url' => $this->documents->temporaryUrl($participant->payment_proof_path),
+            'payment_proof_url' => DocumentController::paymentProofUrl($participant),
         ]);
 
         $unpaid = $shares

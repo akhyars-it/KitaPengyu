@@ -21,6 +21,12 @@ use Illuminate\Support\Str;
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
+    /**
+     * Unread notifications shared with every page. The badge uses the
+     * separate total count.
+     */
+    public const NOTIFICATION_PREVIEW_LIMIT = 20;
+
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
@@ -71,10 +77,11 @@ class User extends Authenticatable implements MustVerifyEmail
     /**
      * @return list<array{id: string, message: string, expense_name: mixed, amount_sen: mixed, actor_name: mixed, created_at: string|null}>
      */
-    public function unreadNotificationPayload(): array
+    public function unreadNotificationPayload(int $limit = self::NOTIFICATION_PREVIEW_LIMIT): array
     {
         return $this->unreadNotifications()
             ->latest()
+            ->limit($limit)
             ->get()
             ->map(fn (DatabaseNotification $notification) => [
                 'id' => $notification->id,

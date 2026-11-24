@@ -35,4 +35,5 @@ export type PageProps<
         status: string | null;
     };
     unread_notifications: UnreadNotification[];
+    unread_notifications_count: number;
 };

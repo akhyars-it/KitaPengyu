@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\VerifyNewEmailController;
 use App\Http\Controllers\AvatarController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepositController;
+use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\HouseController;
 use App\Http\Controllers\HouseMemberController;
@@ -43,6 +44,7 @@ Route::middleware('auth')->group(function () {
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllAsRead'])->name('notifications.read-all');
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
 
     Route::middleware('house.none')->group(function () {
@@ -61,6 +63,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/payments', [PaymentController::class, 'index'])->name('payments.index');
         Route::post('/payments', [PaymentController::class, 'store'])->name('payments.store');
         Route::post('/participants/{participant}/mark-paid', [PaymentController::class, 'markPaid'])->name('payments.mark-paid');
+
+        Route::get('/documents/{type}/{id}', DocumentController::class)
+            ->whereIn('type', [DocumentController::EXPENSE_RECEIPT, DocumentController::PAYMENT_PROOF])
+            ->whereNumber('id')
+            ->name('documents.show');
 
         Route::get('/housemates', [HouseMemberController::class, 'index'])->name('housemates.index');
         Route::get('/deposits', [DepositController::class, 'index'])->name('deposits.index');

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\MemberStatus;
 use App\Enums\PaymentStatus;
 use App\Http\Requests\HouseMember\UpdateHouseMemberRequest;
+use App\Models\ExpenseParticipant;
 use App\Models\House;
 use App\Models\HouseMember;
 use App\Services\HouseMembershipService;
@@ -22,19 +23,21 @@ class HouseMemberController extends Controller
         $house = $request->attributes->get('house');
         $membership = $request->attributes->get('membership');
 
+        // One grouped query for every member's outstanding total.
+        $outstandingByUser = ExpenseParticipant::query()
+            ->whereHas('expense', fn ($query) => $query->where('house_id', $house->id))
+            ->whereIn('payment_status', [PaymentStatus::Unpaid, PaymentStatus::PendingVerification])
+            ->groupBy('user_id')
+            ->selectRaw('user_id, SUM(amount_sen) as outstanding_sen')
+            ->pluck('outstanding_sen', 'user_id');
+
         $members = $house->members()
             ->with('user')
             ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [MemberStatus::Active->value])
             ->orderBy('joined_at')
             ->get()
-            ->map(function (HouseMember $member) use ($house, $avatars) {
-                $outstanding = $member->user->expenseParticipations()
-                    ->whereHas('expense', fn ($query) => $query->where('house_id', $house->id))
-                    ->whereIn('payment_status', [
-                        PaymentStatus::Unpaid,
-                        PaymentStatus::PendingVerification,
-                    ])
-                    ->sum('amount_sen');
+            ->map(function (HouseMember $member) use ($avatars, $outstandingByUser) {
+                $outstanding = $outstandingByUser->get($member->user_id, 0);
 
                 return [
                     'id' => $member->id,

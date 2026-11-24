@@ -57,14 +57,14 @@ final class DocumentStorage
      * A short-lived signed URL. Never falls back to a permanent URL: if the
      * disk cannot sign, that is a configuration error and must surface.
      */
-    public function temporaryUrl(?string $path): ?string
+    public function temporaryUrl(?string $path, int $minutes = self::URL_TTL_MINUTES): ?string
     {
         if ($path === null || $path === '') {
             return null;
         }
 
         try {
-            return Storage::disk(self::DISK)->temporaryUrl($path, now()->addMinutes(self::URL_TTL_MINUTES));
+            return Storage::disk(self::DISK)->temporaryUrl($path, now()->addMinutes($minutes));
         } catch (Throwable $exception) {
             throw new RuntimeException('Could not create a signed URL for a private document.', previous: $exception);
         }

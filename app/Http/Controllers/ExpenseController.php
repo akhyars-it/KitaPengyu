@@ -9,7 +9,6 @@ use App\Models\AuditLog;
 use App\Models\Expense;
 use App\Models\House;
 use App\Services\ExpenseService;
-use App\Support\DocumentStorage;
 use App\Support\ExpenseCategories;
 use App\Support\Money;
 use Carbon\Carbon;
@@ -20,8 +19,6 @@ use Inertia\Response;
 
 class ExpenseController extends Controller
 {
-    public function __construct(private DocumentStorage $documents) {}
-
     public function index(Request $request): RedirectResponse
     {
         $month = $request->string('month')->toString();
@@ -89,7 +86,7 @@ class ExpenseController extends Controller
                     fn ($participant) => $participant->payment_status !== PaymentStatus::Unpaid
                 ),
                 'payment_instructions' => $house->payment_instructions,
-                'receipt_url' => $this->documents->temporaryUrl($expense->receipt_path),
+                'receipt_url' => DocumentController::expenseReceiptUrl($expense),
                 'audit_logs' => $this->auditLogPayload($expense),
                 'participants' => $expense->participants->map(function ($participant) use ($request, $membership, $membersByUserId) {
                     $member = $membersByUserId->get($participant->user_id);
@@ -113,7 +110,7 @@ class ExpenseController extends Controller
                         // and the House Admin may open them.
                         'has_payment_proof' => $participant->payment_proof_path !== null,
                         'payment_proof_url' => $participant->user_id === $request->user()->id || $membership->isAdmin()
-                            ? $this->documents->temporaryUrl($participant->payment_proof_path)
+                            ? DocumentController::paymentProofUrl($participant)
                             : null,
                     ];
                 })->values(),
@@ -146,7 +143,7 @@ class ExpenseController extends Controller
                     ->filter(fn ($participant) => $participant->percentage !== null)
                     ->mapWithKeys(fn ($participant) => [$participant->user_id => (string) $participant->percentage])
                     ->all(),
-                'receipt_url' => $this->documents->temporaryUrl($expense->receipt_path),
+                'receipt_url' => DocumentController::expenseReceiptUrl($expense),
                 'audit_logs' => $this->auditLogPayload($expense),
                 'is_recurring' => $expense->is_recurring,
                 'recurrence_day_of_month' => $expense->recurrence_day_of_month,

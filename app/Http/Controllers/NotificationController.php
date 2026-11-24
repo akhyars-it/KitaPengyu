@@ -15,8 +15,16 @@ class NotificationController extends Controller
         $user = $request->user();
 
         return response()->json([
-            'notifications' => $user->unreadNotificationPayload(),
+            'notifications' => $user->unreadNotificationPayload(limit: 100),
+            'unread_count' => $user->unreadNotifications()->count(),
         ]);
+    }
+
+    public function markAllAsRead(Request $request): RedirectResponse
+    {
+        $request->user()->unreadNotifications()->update(['read_at' => now()]);
+
+        return back();
     }
 
     public function markAsRead(Request $request, string $notification): RedirectResponse
