@@ -3,21 +3,18 @@
 namespace Tests\Feature;
 
 use App\Enums\PaymentStatus;
-use App\Enums\SplitMethod;
 use App\Models\Expense;
-use App\Models\ExpenseParticipant;
-use App\Models\House;
-use App\Models\User;
-use App\Services\SplitCalculator;
+use App\Models\RecurringSeries;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Tests\Concerns\CreatesHouses;
+use Tests\Concerns\CreatesRecurringSeries;
 use Tests\TestCase;
 
 class NextMonthRecurringGenerationTest extends TestCase
 {
-    use CreatesHouses, RefreshDatabase;
+    use CreatesHouses, CreatesRecurringSeries, RefreshDatabase;
 
     public function test_the_25th_does_not_generate_next_months_bill(): void
     {
@@ -38,7 +35,7 @@ class NextMonthRecurringGenerationTest extends TestCase
         $this->generateOn('2026-11-26');
 
         $december = Expense::query()->where('year_month', '2026-12')->sole();
-        $this->assertSame($series->id, $december->recurring_source_id);
+        $this->assertSame($series->recurring_series_id, $december->recurring_series_id);
         $this->assertSame('2026-12-05', $december->due_date?->toDateString());
         $this->assertSame(
             [PaymentStatus::Unpaid, PaymentStatus::Unpaid],
@@ -115,18 +112,17 @@ class NextMonthRecurringGenerationTest extends TestCase
         Expense::factory()->create([
             'house_id' => $house->id,
             'created_by' => $admin->id,
-            'recurring_source_id' => $series->id,
+            'recurring_series_id' => $series->recurring_series_id,
             'year_month' => '2026-12',
         ]);
     }
 
-    public function test_next_month_uses_this_months_bill_as_its_template(): void
+    public function test_next_month_uses_the_series_current_amount(): void
     {
         [$admin, $house] = $this->createHouseWithAdmin();
-        $this->recurringBill($house, $admin, day: 1, month: '2026-10', members: [$admin], amountSen: 10000);
+        $bill = $this->recurringBill($house, $admin, day: 1, month: '2026-10', members: [$admin], amountSen: 10000);
         $this->generateOn('2026-11-01');
-        Expense::query()->where('year_month', '2026-11')->sole()->update(['amount_sen' => 12500]);
-        ExpenseParticipant::query()->whereHas('expense', fn ($q) => $q->where('year_month', '2026-11'))->update(['amount_sen' => 12500]);
+        RecurringSeries::query()->whereKey($bill->recurring_series_id)->update(['amount_sen' => 12500]);
 
         $this->generateOn('2026-11-26');
 
@@ -191,38 +187,5 @@ class NextMonthRecurringGenerationTest extends TestCase
     private function generateOn(string $date): void
     {
         $this->artisan('expenses:generate-recurring', ['--date' => $date])->assertSuccessful();
-    }
-
-    /**
-     * @param  list<User>  $members
-     */
-    private function recurringBill(
-        House $house,
-        User $admin,
-        int $day,
-        string $month,
-        array $members,
-        int $amountSen = 10000,
-        ?string $dueDate = null,
-    ): Expense {
-        $expense = Expense::factory()->create([
-            'house_id' => $house->id,
-            'created_by' => $admin->id,
-            'name' => 'WiFi',
-            'amount_sen' => $amountSen,
-            'year_month' => $month,
-            'split_method' => SplitMethod::Equal,
-            'due_date' => $dueDate,
-            'is_recurring' => true,
-            'recurrence_day_of_month' => $day,
-        ]);
-
-        $shares = app(SplitCalculator::class)->equal($amountSen, array_map(fn (User $user) => $user->id, $members), $admin->id);
-
-        foreach ($shares as $userId => $amount) {
-            ExpenseParticipant::factory()->create(['expense_id' => $expense->id, 'user_id' => $userId, 'amount_sen' => $amount]);
-        }
-
-        return $expense;
     }
 }

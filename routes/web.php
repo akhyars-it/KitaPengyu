@@ -14,6 +14,7 @@ use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PaymentQrController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\RecurringSeriesController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -75,6 +76,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/housemates', [HouseMemberController::class, 'index'])->name('housemates.index');
         Route::get('/deposits', [DepositController::class, 'index'])->name('deposits.index');
         Route::get('/deposits/{deposit}/receipt', [DepositController::class, 'receipt'])->name('deposits.receipt');
+        Route::get('/recurring', [RecurringSeriesController::class, 'index'])->name('recurring.index');
         Route::post('/house/leave', [HouseController::class, 'leave'])->name('house.leave');
 
         Route::middleware('house.admin')->group(function () {
@@ -82,6 +84,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/expenses/{expense}/edit', [ExpenseController::class, 'edit'])->name('expenses.edit');
             Route::put('/expenses/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
             Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
+
+            Route::post('/recurring', [RecurringSeriesController::class, 'store'])->name('recurring.store');
+            Route::patch('/recurring/{recurringSeries}', [RecurringSeriesController::class, 'update'])->name('recurring.update');
+            Route::post('/recurring/{recurringSeries}/pause', [RecurringSeriesController::class, 'pause'])->name('recurring.pause');
+            Route::post('/recurring/{recurringSeries}/resume', [RecurringSeriesController::class, 'resume'])->name('recurring.resume');
+            Route::post('/recurring/{recurringSeries}/stop', [RecurringSeriesController::class, 'stop'])->name('recurring.stop');
 
             Route::post('/participants/{participant}/confirm', [PaymentController::class, 'confirm'])->name('payments.confirm');
             Route::post('/participants/{participant}/reject', [PaymentController::class, 'reject'])->name('payments.reject');

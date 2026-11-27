@@ -31,6 +31,7 @@ type ExpenseForm = {
     receipt_format?: DocumentFormat | null;
     is_recurring?: boolean;
     recurrence_day_of_month?: number | null;
+    recurring_series_id?: number | null;
     audit_logs?: Array<{
         id: number;
         action: string;
@@ -690,15 +691,16 @@ const submit = () => {
                     </div>
 
                     <div
+                        v-if="!expense"
                         class="rounded-xl border border-stone-200 bg-stone-50/50 px-4 py-3.5"
                     >
                         <label class="flex items-center justify-between gap-3">
                             <span>
                                 <span class="block text-sm font-semibold text-[#1C1917]">
-                                    Make this a recurring monthly bill
+                                    Repeat monthly
                                 </span>
                                 <span class="mt-0.5 block text-xs text-stone-500">
-                                    Auto-create this bill every month
+                                    Also creates a recurring schedule you can manage later
                                 </span>
                             </span>
                             <span class="relative inline-flex h-7 w-12 shrink-0 items-center">
@@ -731,6 +733,17 @@ const submit = () => {
                             </span>
                         </div>
                         <InputError :message="form.errors.recurrence_day_of_month" />
+                    </div>
+
+                    <div
+                        v-else-if="expense?.recurring_series_id"
+                        class="rounded-xl border border-stone-200 bg-stone-50/50 px-4 py-3.5 text-sm text-stone-600"
+                    >
+                        This bill is part of a recurring schedule. Changes here apply only to
+                        {{ expense.year_month }}. Manage future months in
+                        <Link :href="route('recurring.index')" class="font-medium text-[#14532D] hover:underline">
+                            Recurring Bills
+                        </Link>.
                     </div>
 
                     <InputError :message="pageErrors.expense" />

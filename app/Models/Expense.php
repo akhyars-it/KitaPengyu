@@ -29,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property bool $is_recurring
  * @property int|null $recurrence_day_of_month
  * @property int|null $recurring_source_id
+ * @property int|null $recurring_series_id
  * @property Carbon|null $deleted_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -47,6 +48,7 @@ use Illuminate\Support\Carbon;
     'receipt_path',
     'is_recurring',
     'recurrence_day_of_month',
+    'recurring_series_id',
 ])]
 class Expense extends Model
 {
@@ -88,13 +90,21 @@ class Expense extends Model
     }
 
     /**
-     * The first bill of the recurring series this bill was generated from.
+     * The first bill of the legacy recurring series this bill was generated from.
      *
      * @return BelongsTo<Expense, $this>
      */
     public function recurringSource(): BelongsTo
     {
         return $this->belongsTo(Expense::class, 'recurring_source_id');
+    }
+
+    /**
+     * @return BelongsTo<RecurringSeries, $this>
+     */
+    public function recurringSeries(): BelongsTo
+    {
+        return $this->belongsTo(RecurringSeries::class);
     }
 
     /**

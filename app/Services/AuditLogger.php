@@ -10,6 +10,7 @@ use App\Models\Expense;
 use App\Models\ExpenseParticipant;
 use App\Models\House;
 use App\Models\HouseMember;
+use App\Models\RecurringSeries;
 use App\Models\User;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Model;
@@ -63,12 +64,18 @@ class AuditLogger
     }
 
     /**
-     * Written by the scheduler, so there is no human actor.
+     * Written by the scheduler (or an admin generating this month immediately),
+     * so the actor may be null.
      */
-    public function recurringExpenseGenerated(Expense $expense, Expense $template, int $departedCount, int $reassignedSen): AuditLog
-    {
+    public function recurringExpenseGenerated(
+        Expense $expense,
+        RecurringSeries $series,
+        int $departedCount,
+        int $reassignedSen,
+        ?User $actor = null,
+    ): AuditLog {
         $description = 'created this bill from the recurring schedule ('
-            .Money::format($expense->amount_sen).', copied from '.$template->year_month.')';
+            .Money::format($expense->amount_sen).', series #'.$series->id.')';
 
         if ($departedCount > 0) {
             $description .= '. '.$departedCount.' housemate(s) who have left were removed from the split';
@@ -82,11 +89,76 @@ class AuditLogger
             $description .= '; edit the bill to re-split it';
         }
 
-        return $this->forExpense($expense, null, 'expense_generated', $description, [
-            'template_expense_id' => $template->id,
+        return $this->forExpense($expense, $actor, 'expense_generated', $description, [
+            'recurring_series_id' => $series->id,
             'departed_count' => $departedCount,
             'reassigned_sen' => $reassignedSen,
         ]);
+    }
+
+    public function recurringSeriesCreated(RecurringSeries $series, User $actor): AuditLog
+    {
+        return $this->record(
+            $series->house_id,
+            $actor,
+            'recurring_series_created',
+            'created a recurring bill for '.Money::format($series->amount_sen).' ('.$series->split_method->value.' split, day '.$series->recurrence_day_of_month.')',
+            $series,
+            [
+                'amount_sen' => $series->amount_sen,
+                'split_method' => $series->split_method->value,
+                'recurrence_day_of_month' => $series->recurrence_day_of_month,
+            ],
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $old
+     * @param  array<string, mixed>  $new
+     */
+    public function recurringSeriesUpdated(RecurringSeries $series, User $actor, array $old, array $new): AuditLog
+    {
+        return $this->record(
+            $series->house_id,
+            $actor,
+            'recurring_series_updated',
+            'updated the recurring bill '.$series->name,
+            $series,
+            ['old' => $old, 'new' => $new],
+        );
+    }
+
+    public function recurringSeriesPaused(RecurringSeries $series, User $actor): AuditLog
+    {
+        return $this->record(
+            $series->house_id,
+            $actor,
+            'recurring_series_paused',
+            'paused the recurring bill '.$series->name,
+            $series,
+        );
+    }
+
+    public function recurringSeriesResumed(RecurringSeries $series, User $actor): AuditLog
+    {
+        return $this->record(
+            $series->house_id,
+            $actor,
+            'recurring_series_resumed',
+            'resumed the recurring bill '.$series->name,
+            $series,
+        );
+    }
+
+    public function recurringSeriesStopped(RecurringSeries $series, User $actor): AuditLog
+    {
+        return $this->record(
+            $series->house_id,
+            $actor,
+            'recurring_series_stopped',
+            'stopped the recurring bill '.$series->name,
+            $series,
+        );
     }
 
     public function paymentPending(ExpenseParticipant $participant, User $actor): AuditLog

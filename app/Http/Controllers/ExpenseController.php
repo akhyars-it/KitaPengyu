@@ -90,6 +90,7 @@ class ExpenseController extends Controller
                 'payment_qr_url' => app(DocumentStorage::class)->paymentQrUrl($house->payment_qr_path),
                 'receipt_url' => DocumentController::expenseReceiptUrl($expense),
                 'receipt_format' => DocumentStorage::format($expense->receipt_path),
+                'recurring_series_id' => $expense->recurring_series_id,
                 'audit_logs' => $this->auditLogPayload($expense),
                 'participants' => $expense->participants->map(function ($participant) use ($request, $membership, $membersByUserId) {
                     $member = $membersByUserId->get($participant->user_id);
@@ -154,8 +155,7 @@ class ExpenseController extends Controller
                 'receipt_url' => DocumentController::expenseReceiptUrl($expense),
                 'receipt_format' => DocumentStorage::format($expense->receipt_path),
                 'audit_logs' => $this->auditLogPayload($expense),
-                'is_recurring' => $expense->is_recurring,
-                'recurrence_day_of_month' => $expense->recurrence_day_of_month,
+                'recurring_series_id' => $expense->recurring_series_id,
             ],
             'categories' => ExpenseCategories::GROUPS,
             'default_month' => $expense->year_month,
@@ -173,7 +173,7 @@ class ExpenseController extends Controller
             $expense,
             $house,
             $request->user(),
-            $this->expenseAttributes($request),
+            $this->expenseAttributesForUpdate($request, $expense),
             array_map('intval', $request->input('responsible_user_ids', [])),
             $request->input('custom_amounts', []),
             $request->input('percentages', []),
@@ -199,7 +199,7 @@ class ExpenseController extends Controller
      */
     private function expenseAttributes(StoreExpenseRequest $request): array
     {
-        $attributes = [
+        return [
             'name' => $request->string('name')->toString(),
             'category' => $request->string('category')->toString(),
             'amount_sen' => Money::toSen($request->string('amount')->toString()),
@@ -213,8 +213,26 @@ class ExpenseController extends Controller
                 ? $request->integer('recurrence_day_of_month')
                 : null,
         ];
+    }
 
-        return $attributes;
+    /**
+     * @return array<string, mixed>
+     */
+    private function expenseAttributesForUpdate(UpdateExpenseRequest $request, Expense $expense): array
+    {
+        return [
+            'name' => $request->string('name')->toString(),
+            'category' => $request->string('category')->toString(),
+            'amount_sen' => Money::toSen($request->string('amount')->toString()),
+            'year_month' => $request->string('year_month')->toString(),
+            'description' => $request->input('description'),
+            'due_date' => $request->input('due_date'),
+            'notes' => $request->input('notes'),
+            'split_method' => $request->string('split_method')->toString(),
+            // Preserve existing recurrence flags; schedules are edited on /recurring.
+            'is_recurring' => $expense->is_recurring,
+            'recurrence_day_of_month' => $expense->recurrence_day_of_month,
+        ];
     }
 
     /**

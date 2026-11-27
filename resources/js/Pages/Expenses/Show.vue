@@ -52,6 +52,7 @@ const props = defineProps<{
         payment_qr_url: string | null;
         receipt_url: string | null;
         receipt_format: DocumentFormat | null;
+        recurring_series_id: number | null;
         audit_logs: AuditLog[];
         participants: Participant[];
     };
@@ -159,6 +160,19 @@ const timelineTone = (actionName: string) => {
                                 />
                             </svg>
                             Locked
+                        </span>
+                        <span
+                            v-if="expense.recurring_series_id"
+                            class="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-2.5 py-0.5 text-xs font-medium text-stone-600"
+                        >
+                            Recurring
+                            <Link
+                                v-if="house?.is_admin"
+                                :href="route('recurring.index')"
+                                class="text-[#14532D] hover:underline"
+                            >
+                                Manage
+                            </Link>
                         </span>
                     </div>
                 </div>

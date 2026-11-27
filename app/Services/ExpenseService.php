@@ -25,6 +25,7 @@ class ExpenseService
         private DocumentStorage $documents,
         private AuditLogger $audit,
         private PaymentReconciler $reconciler,
+        private RecurringSeriesService $recurringSeries,
     ) {}
 
     /**
@@ -52,8 +53,8 @@ class ExpenseService
         $shares = $this->shares($method, $amountSen, $responsibleUserIds, $admin->id, $customAmounts, $percentages);
         $responsible = $this->responsibleFor($method, $shares, $responsibleUserIds, $percentages);
 
-        return $this->withUploadedReceipt($receipt, function (?string $receiptPath) use ($house, $admin, $attributes, $shares, $percentages, $responsible) {
-            return DB::transaction(function () use ($house, $admin, $attributes, $shares, $percentages, $responsible, $receiptPath) {
+        return $this->withUploadedReceipt($receipt, function (?string $receiptPath) use ($house, $admin, $attributes, $shares, $percentages, $responsible, $responsibleUserIds, $customAmounts) {
+            return DB::transaction(function () use ($house, $admin, $attributes, $shares, $percentages, $responsible, $receiptPath, $responsibleUserIds, $customAmounts) {
                 $expense = $house->expenses()->create([
                     ...$attributes,
                     ...($receiptPath !== null ? ['receipt_path' => $receiptPath] : []),
@@ -61,9 +62,20 @@ class ExpenseService
                 ]);
 
                 $this->syncParticipants($expense, $shares, $percentages, $responsible);
-                $this->audit->expenseCreated($expense, $admin);
 
-                return $expense;
+                if (($attributes['is_recurring'] ?? false) === true && ($attributes['recurrence_day_of_month'] ?? null) !== null) {
+                    $series = $this->recurringSeries->createFromExpense(
+                        $expense,
+                        $responsibleUserIds,
+                        $customAmounts,
+                        $percentages,
+                    );
+                    $this->audit->recurringSeriesCreated($series, $admin);
+                }
+
+                $this->audit->expenseCreated($expense->fresh(), $admin);
+
+                return $expense->fresh();
             });
         });
     }
@@ -151,13 +163,21 @@ class ExpenseService
             return;
         }
 
-        $seriesId = $expense->recurring_source_id ?? $expense->id;
+        if ($expense->recurring_series_id !== null) {
+            $taken = Expense::withTrashed()
+                ->whereKeyNot($expense->id)
+                ->where('recurring_series_id', $expense->recurring_series_id)
+                ->where('year_month', $yearMonth)
+                ->exists();
+        } else {
+            $seriesId = $expense->recurring_source_id ?? $expense->id;
 
-        $taken = Expense::withTrashed()
-            ->whereKeyNot($expense->id)
-            ->where('year_month', $yearMonth)
-            ->where(fn ($query) => $query->where('recurring_source_id', $seriesId)->orWhere('id', $seriesId))
-            ->exists();
+            $taken = Expense::withTrashed()
+                ->whereKeyNot($expense->id)
+                ->where('year_month', $yearMonth)
+                ->where(fn ($query) => $query->where('recurring_source_id', $seriesId)->orWhere('id', $seriesId))
+                ->exists();
+        }
 
         if ($taken) {
             throw ValidationException::withMessages([

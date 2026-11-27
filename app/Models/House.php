@@ -88,6 +88,14 @@ class House extends Model
     }
 
     /**
+     * @return HasMany<RecurringSeries, $this>
+     */
+    public function recurringSeries(): HasMany
+    {
+        return $this->hasMany(RecurringSeries::class);
+    }
+
+    /**
      * @return HasMany<AuditLog, $this>
      */
     public function auditLogs(): HasMany

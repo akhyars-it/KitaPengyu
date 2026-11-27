@@ -6,19 +6,17 @@ use App\Enums\PaymentStatus;
 use App\Enums\SplitMethod;
 use App\Models\AuditLog;
 use App\Models\Expense;
-use App\Models\ExpenseParticipant;
-use App\Models\House;
-use App\Models\User;
-use App\Services\SplitCalculator;
+use App\Models\RecurringSeries;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schedule;
 use Tests\Concerns\CreatesHouses;
+use Tests\Concerns\CreatesRecurringSeries;
 use Tests\TestCase;
 
 class RecurringExpenseTest extends TestCase
 {
-    use CreatesHouses, RefreshDatabase;
+    use CreatesHouses, CreatesRecurringSeries, RefreshDatabase;
 
     public function test_admin_can_create_a_recurring_expense(): void
     {
@@ -42,6 +40,8 @@ class RecurringExpenseTest extends TestCase
 
         $this->assertTrue($expense->is_recurring);
         $this->assertEquals(16, $expense->recurrence_day_of_month);
+        $this->assertNotNull($expense->recurring_series_id);
+        $this->assertSame(16, RecurringSeries::query()->sole()->recurrence_day_of_month);
     }
 
     public function test_recurring_expense_requires_a_day_of_month(): void
@@ -66,33 +66,15 @@ class RecurringExpenseTest extends TestCase
         [$admin, $house] = $this->createHouseWithAdmin();
         $ali = $this->addHousemate($house);
 
-        $source = Expense::factory()->create([
-            'house_id' => $house->id,
-            'created_by' => $admin->id,
-            'name' => 'WiFi',
-            'category' => 'WiFi / Internet',
-            'amount_sen' => 10000,
-            'year_month' => '2026-09',
-            'split_method' => SplitMethod::Equal,
-            'receipt_path' => 'receipts/old.pdf',
-            'due_date' => '2026-09-16',
-            'is_recurring' => true,
-            'recurrence_day_of_month' => 16,
-        ]);
-
-        ExpenseParticipant::factory()->paid()->create([
-            'expense_id' => $source->id,
-            'user_id' => $admin->id,
-            'amount_sen' => 5000,
-            'percentage' => 50,
+        $source = $this->recurringBill($house, $admin, day: 16, members: [$admin, $ali], dueDate: '2026-09-16');
+        $source->update(['receipt_path' => 'receipts/old.pdf']);
+        $source->participants()->where('user_id', $admin->id)->update([
+            'payment_status' => PaymentStatus::Paid,
+            'paid_at' => now(),
             'payment_proof_path' => 'proofs/old.pdf',
-        ]);
-        ExpenseParticipant::factory()->create([
-            'expense_id' => $source->id,
-            'user_id' => $ali->id,
-            'amount_sen' => 5000,
             'percentage' => 50,
         ]);
+        $source->participants()->where('user_id', $ali->id)->update(['percentage' => 50]);
 
         $this->artisan('expenses:generate-recurring', ['--date' => '2026-10-16'])
             ->assertSuccessful();
@@ -113,7 +95,7 @@ class RecurringExpenseTest extends TestCase
         $shares = $clone->participants()->get()->keyBy('user_id');
         $this->assertSame(5000, $shares[$admin->id]->amount_sen);
         $this->assertSame(5000, $shares[$ali->id]->amount_sen);
-        $this->assertSame($source->id, $clone->recurring_source_id);
+        $this->assertSame($source->recurring_series_id, $clone->recurring_series_id);
         $this->assertSame(PaymentStatus::Unpaid, $shares[$admin->id]->payment_status);
         $this->assertNull($shares[$admin->id]->paid_at);
         $this->assertNull($shares[$admin->id]->payment_proof_path);
@@ -124,14 +106,7 @@ class RecurringExpenseTest extends TestCase
     {
         [$admin, $house] = $this->createHouseWithAdmin();
 
-        Expense::factory()->create([
-            'house_id' => $house->id,
-            'created_by' => $admin->id,
-            'name' => 'WiFi',
-            'year_month' => '2026-09',
-            'is_recurring' => true,
-            'recurrence_day_of_month' => 16,
-        ]);
+        $this->recurringBill($house, $admin, day: 16, members: [$admin]);
 
         $this->artisan('expenses:generate-recurring', ['--date' => '2026-10-16']);
         $this->artisan('expenses:generate-recurring', ['--date' => '2026-10-16']);
@@ -139,29 +114,22 @@ class RecurringExpenseTest extends TestCase
         $this->assertSame(1, Expense::query()->where('year_month', '2026-10')->count());
     }
 
-    public function test_command_clones_only_the_latest_prior_month_for_a_series(): void
+    public function test_command_uses_the_series_terms_not_a_stale_prior_bill_amount(): void
     {
         [$admin, $house] = $this->createHouseWithAdmin();
 
-        $root = Expense::factory()->create([
-            'house_id' => $house->id,
-            'created_by' => $admin->id,
-            'name' => 'WiFi',
-            'amount_sen' => 8000,
-            'year_month' => '2026-08',
-            'is_recurring' => true,
-            'recurrence_day_of_month' => 16,
-        ]);
+        $root = $this->recurringBill($house, $admin, day: 16, members: [$admin], month: '2026-08', amountSen: 8000);
         Expense::factory()->create([
             'house_id' => $house->id,
             'created_by' => $admin->id,
-            'recurring_source_id' => $root->id,
+            'recurring_series_id' => $root->recurring_series_id,
             'name' => 'WiFi',
-            'amount_sen' => 10000,
+            'amount_sen' => 9000,
             'year_month' => '2026-09',
             'is_recurring' => true,
             'recurrence_day_of_month' => 16,
         ]);
+        RecurringSeries::query()->whereKey($root->recurring_series_id)->update(['amount_sen' => 10000]);
 
         $this->artisan('expenses:generate-recurring', ['--date' => '2026-10-16']);
 
@@ -356,13 +324,13 @@ class RecurringExpenseTest extends TestCase
         $this->assertFalse(Expense::query()->where('year_month', '2026-10')->exists());
     }
 
-    public function test_switching_off_recurrence_on_the_latest_bill_stops_the_series(): void
+    public function test_stopping_the_series_prevents_further_generation(): void
     {
         [$admin, $house] = $this->createHouseWithAdmin();
-        $this->recurringBill($house, $admin, day: 1, members: [$admin]);
+        $expense = $this->recurringBill($house, $admin, day: 1, members: [$admin]);
 
         $this->artisan('expenses:generate-recurring', ['--date' => '2026-10-01']);
-        Expense::query()->where('year_month', '2026-10')->sole()->update(['is_recurring' => false]);
+        $this->actingAs($admin)->post(route('recurring.stop', $expense->recurring_series_id))->assertRedirect();
 
         $this->artisan('expenses:generate-recurring', ['--date' => '2026-11-01']);
 
@@ -380,7 +348,7 @@ class RecurringExpenseTest extends TestCase
         Expense::factory()->create([
             'house_id' => $house->id,
             'created_by' => $admin->id,
-            'recurring_source_id' => $root->id,
+            'recurring_series_id' => $root->recurring_series_id,
             'year_month' => '2026-10',
         ]);
     }
@@ -416,39 +384,5 @@ class RecurringExpenseTest extends TestCase
             ->assertSessionHasErrors('year_month');
 
         $this->assertSame('2026-10', $october->fresh()->year_month);
-    }
-
-    /**
-     * @param  list<User>  $members
-     */
-    private function recurringBill(
-        House $house,
-        User $admin,
-        int $day,
-        array $members,
-        string $month = '2026-09',
-        int $amountSen = 10000,
-        ?string $dueDate = null,
-        string $name = 'WiFi',
-    ): Expense {
-        $expense = Expense::factory()->create([
-            'house_id' => $house->id,
-            'created_by' => $admin->id,
-            'name' => $name,
-            'amount_sen' => $amountSen,
-            'year_month' => $month,
-            'split_method' => SplitMethod::Equal,
-            'due_date' => $dueDate,
-            'is_recurring' => true,
-            'recurrence_day_of_month' => $day,
-        ]);
-
-        $shares = app(SplitCalculator::class)->equal($amountSen, array_map(fn (User $user) => $user->id, $members), $admin->id);
-
-        foreach ($shares as $userId => $amount) {
-            ExpenseParticipant::factory()->create(['expense_id' => $expense->id, 'user_id' => $userId, 'amount_sen' => $amount]);
-        }
-
-        return $expense;
     }
 }

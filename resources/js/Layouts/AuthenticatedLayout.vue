@@ -86,6 +86,12 @@ const copyHouseCode = async () => {
                             Payments
                         </NavLink>
                         <NavLink
+                            :href="route('recurring.index')"
+                            :active="route().current('recurring.*')"
+                        >
+                            Recurring
+                        </NavLink>
+                        <NavLink
                             :href="route('deposits.index')"
                             :active="route().current('deposits.*')"
                         >
@@ -290,6 +296,12 @@ const copyHouseCode = async () => {
                         :active="route().current('payments.*')"
                     >
                         Payments
+                    </ResponsiveNavLink>
+                    <ResponsiveNavLink
+                        :href="route('recurring.index')"
+                        :active="route().current('recurring.*')"
+                    >
+                        Recurring
                     </ResponsiveNavLink>
                     <ResponsiveNavLink
                         :href="route('deposits.index')"
