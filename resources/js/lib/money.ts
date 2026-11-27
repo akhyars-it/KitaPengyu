@@ -20,3 +20,16 @@ export function adjacentMonth(yearMonth: string, offset: number): string {
 
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
+
+/**
+ * A short "1 Dec" style date for a `YYYY-MM-DD` value, built from its parts
+ * so the browser's time zone can never shift it to the previous day.
+ */
+export function formatShortDate(isoDate: string): string {
+    const [year, month, day] = isoDate.split('-').map(Number);
+
+    return new Date(year, month - 1, day).toLocaleDateString('en-MY', {
+        day: 'numeric',
+        month: 'short',
+    });
+}

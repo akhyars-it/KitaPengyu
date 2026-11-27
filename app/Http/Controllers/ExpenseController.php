@@ -89,9 +89,12 @@ class ExpenseController extends Controller
                 'payment_instructions' => $house->payment_instructions,
                 'payment_qr_url' => app(DocumentStorage::class)->paymentQrUrl($house->payment_qr_path),
                 'receipt_url' => DocumentController::expenseReceiptUrl($expense),
+                'receipt_format' => DocumentStorage::format($expense->receipt_path),
                 'audit_logs' => $this->auditLogPayload($expense),
                 'participants' => $expense->participants->map(function ($participant) use ($request, $membership, $membersByUserId) {
                     $member = $membersByUserId->get($participant->user_id);
+
+                    $canSeeProof = $participant->user_id === $request->user()->id || $membership->isAdmin();
 
                     return [
                         'id' => $participant->id,
@@ -110,9 +113,12 @@ class ExpenseController extends Controller
                             && $participant->payment_status === PaymentStatus::Unpaid,
                         // Bank-transfer proofs are personal: only the payer
                         // and the House Admin may open them.
-                        'has_payment_proof' => $participant->payment_proof_path !== null,
-                        'payment_proof_url' => $participant->user_id === $request->user()->id || $membership->isAdmin()
+                        'has_payment_proof' => DocumentStorage::format($participant->payment_proof_path) !== null,
+                        'payment_proof_url' => $canSeeProof
                             ? DocumentController::paymentProofUrl($participant)
+                            : null,
+                        'payment_proof_format' => $canSeeProof
+                            ? DocumentStorage::format($participant->payment_proof_path)
                             : null,
                     ];
                 })->values(),
@@ -146,6 +152,7 @@ class ExpenseController extends Controller
                     ->mapWithKeys(fn ($participant) => [$participant->user_id => (string) $participant->percentage])
                     ->all(),
                 'receipt_url' => DocumentController::expenseReceiptUrl($expense),
+                'receipt_format' => DocumentStorage::format($expense->receipt_path),
                 'audit_logs' => $this->auditLogPayload($expense),
                 'is_recurring' => $expense->is_recurring,
                 'recurrence_day_of_month' => $expense->recurrence_day_of_month,

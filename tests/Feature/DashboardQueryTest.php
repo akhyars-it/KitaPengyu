@@ -10,6 +10,7 @@ use App\Models\House;
 use App\Models\User;
 use App\Notifications\PaymentConfirmedNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Tests\Concerns\CreatesHouses;
 use Tests\TestCase;
@@ -24,12 +25,30 @@ class DashboardQueryTest extends TestCase
      */
     private const DASHBOARD_QUERY_BUDGET = 7;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Before the 26th, so the Upcoming (next month) section is off and
+        // the budget does not depend on the day the suite runs.
+        $this->travelTo(Carbon::parse('2026-11-15 10:00', 'Asia/Kuala_Lumpur'));
+    }
+
     public function test_the_dashboard_stays_within_its_query_budget_for_admins_and_housemates(): void
     {
         [$admin, $house, $mates] = $this->busyHouse(housemates: 3, expenses: 4);
 
         $this->assertSame(self::DASHBOARD_QUERY_BUDGET, $this->dashboardQueries($admin));
         $this->assertSame(self::DASHBOARD_QUERY_BUDGET, $this->dashboardQueries($mates[0]));
+    }
+
+    public function test_the_upcoming_section_adds_two_queries_from_the_26th(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-26 10:00', 'Asia/Kuala_Lumpur'));
+        [$admin, $house] = $this->busyHouse(housemates: 3, expenses: 4);
+        Expense::factory()->create(['house_id' => $house->id, 'created_by' => $admin->id, 'year_month' => '2026-12']);
+
+        $this->assertSame(self::DASHBOARD_QUERY_BUDGET + 2, $this->dashboardQueries($admin));
     }
 
     public function test_the_query_count_does_not_grow_with_more_members_expenses_or_notifications(): void

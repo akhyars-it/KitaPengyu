@@ -8,6 +8,7 @@ import TextArea from '@/Components/TextArea.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { avatarTone, initials } from '@/lib/avatar';
 import { formatMyr } from '@/lib/money';
+import { DOCUMENT_ACCEPT, DOCUMENT_FORMATS_HINT, describeSelectedFile, documentLinkLabel, type DocumentFormat } from '@/lib/documents';
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { computed, watch } from 'vue';
 
@@ -27,6 +28,7 @@ type ExpenseForm = {
     custom_amounts: Record<number, string>;
     percentages?: Record<number, string>;
     receipt_url?: string | null;
+    receipt_format?: DocumentFormat | null;
     is_recurring?: boolean;
     recurrence_day_of_month?: number | null;
     audit_logs?: Array<{
@@ -429,14 +431,14 @@ const submit = () => {
                             </svg>
                         </span>
                         <span class="text-sm font-medium text-[#1C1917]">
-                            {{ form.receipt ? form.receipt.name : 'Click to upload a bill or receipt' }}
+                            {{ form.receipt ? describeSelectedFile(form.receipt) : 'Click to upload a bill or receipt' }}
                         </span>
-                        <span class="mt-1 text-xs text-stone-500">JPG, PNG, or PDF</span>
+                        <span class="mt-1 text-xs text-stone-500">{{ DOCUMENT_FORMATS_HINT }}</span>
                         <input
                             id="receipt"
                             type="file"
                             class="sr-only"
-                            accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                            :accept="DOCUMENT_ACCEPT"
                             @change="
                                 form.receipt =
                                     ($event.target as HTMLInputElement).files?.[0] ?? null
@@ -451,7 +453,7 @@ const submit = () => {
                         rel="noopener"
                         class="inline-flex text-sm font-medium text-[#14532D] hover:underline"
                     >
-                        View current receipt
+                        Current receipt · {{ documentLinkLabel(expense.receipt_format) }}
                     </a>
                 </section>
 

@@ -15,7 +15,10 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Creates this month's copy of each recurring bill.
+ * Creates this month's copy of each recurring bill, and from the 26th
+ * (Asia/Kuala_Lumpur) also next month's, so housemates can see and settle
+ * upcoming bills early. Generation is silent: it writes an audit entry but
+ * sends no notifications.
  *
  * A series is a root bill (recurring_source_id null) plus every bill
  * generated from it (recurring_source_id = root id). The latest bill before
@@ -26,6 +29,11 @@ class RecurringExpenseGenerator
 {
     public const TIMEZONE = 'Asia/Kuala_Lumpur';
 
+    /**
+     * From this day of the month, next month's bills are generated too.
+     */
+    public const NEXT_MONTH_LEAD_DAY = 26;
+
     public function __construct(
         private SplitCalculator $splits,
         private AuditLogger $audit,
@@ -34,16 +42,41 @@ class RecurringExpenseGenerator
     public function generate(?CarbonInterface $asOf = null): int
     {
         $asOf = ($asOf ?? now(self::TIMEZONE))->copy()->timezone(self::TIMEZONE)->startOfDay();
-        $targetMonth = $asOf->format('Y-m');
+
+        // Current month: unchanged catch-up, due once the recurrence day arrives.
+        $created = $this->generateMonth($asOf->format('Y-m'), $asOf, $asOf);
+
+        if ($asOf->day >= self::NEXT_MONTH_LEAD_DAY) {
+            $nextMonthStart = $asOf->copy()->startOfMonth()->addMonth();
+
+            // Next month, early: every active series, whatever its day.
+            $created += $this->generateMonth($nextMonthStart->format('Y-m'), $nextMonthStart, null);
+        }
+
+        return $created;
+    }
+
+    /**
+     * Generate one month's bills for every series.
+     *
+     * @param  CarbonInterface  $monthAnchor  Any date in the target month; sets the clamped due date.
+     * @param  CarbonInterface|null  $dueBy  Only generate series whose day has arrived by this date; null generates every series.
+     */
+    private function generateMonth(string $targetMonth, CarbonInterface $monthAnchor, ?CarbonInterface $dueBy): int
+    {
         $created = 0;
 
         foreach ($this->templates($targetMonth) as $template) {
-            if (! $template->is_recurring || ! $this->isDue($template, $asOf)) {
+            if (! $template->is_recurring || $template->recurrence_day_of_month === null) {
+                continue;
+            }
+
+            if ($dueBy !== null && ! $this->isDue($template, $dueBy)) {
                 continue;
             }
 
             try {
-                if ($this->generateFor($template, $targetMonth, $asOf)) {
+                if ($this->generateFor($template, $targetMonth, $monthAnchor)) {
                     $created++;
                 }
             } catch (Throwable $exception) {
@@ -85,11 +118,7 @@ class RecurringExpenseGenerator
      */
     private function isDue(Expense $template, CarbonInterface $asOf): bool
     {
-        if ($template->recurrence_day_of_month === null) {
-            return false;
-        }
-
-        return $asOf->day >= $this->dueDay($template->recurrence_day_of_month, $asOf);
+        return $asOf->day >= $this->dueDay((int) $template->recurrence_day_of_month, $asOf);
     }
 
     private function dueDay(int $recurrenceDay, CarbonInterface $asOf): int
@@ -97,7 +126,7 @@ class RecurringExpenseGenerator
         return min($recurrenceDay, $asOf->daysInMonth);
     }
 
-    private function generateFor(Expense $template, string $targetMonth, CarbonInterface $asOf): bool
+    private function generateFor(Expense $template, string $targetMonth, CarbonInterface $monthAnchor): bool
     {
         $seriesId = $this->seriesId($template);
 
@@ -119,13 +148,13 @@ class RecurringExpenseGenerator
             ->count();
 
         try {
-            DB::transaction(function () use ($template, $targetMonth, $asOf, $seriesId, $shares, $percentages, $responsible, $reassignedSen, $departed): void {
+            DB::transaction(function () use ($template, $targetMonth, $monthAnchor, $seriesId, $shares, $percentages, $responsible, $reassignedSen, $departed): void {
                 $clone = $template->replicate(['receipt_path', 'year_month', 'due_date', 'recurring_source_id']);
                 $clone->year_month = $targetMonth;
                 $clone->receipt_path = null;
                 $clone->due_date = $template->due_date === null
                     ? null
-                    : Carbon::instance($asOf->copy()->day($this->dueDay($template->recurrence_day_of_month, $asOf)));
+                    : Carbon::instance($monthAnchor->copy()->day($this->dueDay((int) $template->recurrence_day_of_month, $monthAnchor)));
                 $clone->recurring_source_id = $seriesId;
                 $clone->save();
 

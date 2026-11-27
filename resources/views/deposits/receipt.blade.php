@@ -233,6 +233,14 @@
                 <td class="meta-value">{{ $depositName }}</td>
             </tr>
             <tr>
+                <td class="meta-label">Status</td>
+                <td class="meta-value">{{ $statusLabel }}</td>
+            </tr>
+            <tr>
+                <td class="meta-label">Closed On</td>
+                <td class="meta-value">{{ $closedAt }}</td>
+            </tr>
+            <tr>
                 <td class="meta-label">Original Deposit</td>
                 <td class="meta-value amount">{{ $originalAmount }}</td>
             </tr>
@@ -266,8 +274,8 @@
     <div class="total-box">
         <table class="total-table">
             <tr>
-                <td class="total-label">Final Refunded Amount</td>
-                <td class="total-amount">{{ $finalRefundedAmount }}</td>
+                <td class="total-label">{{ $finalAmountLabel }}</td>
+                <td class="total-amount">{{ $finalAmount }}</td>
             </tr>
         </table>
     </div>

@@ -9,6 +9,7 @@ use App\Models\Expense;
 use App\Models\House;
 use App\Models\HouseMember;
 use App\Models\User;
+use App\Services\RecurringExpenseGenerator;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
@@ -152,6 +153,7 @@ class DashboardController extends Controller
             'total_held_deposits' => $membership->isAdmin()
                 ? (int) $heldDeposits->sum($netHeld)
                 : 0,
+            'upcoming_next_month' => $this->upcomingNextMonth($house, $month, $request->user()),
         ]);
     }
 
@@ -182,6 +184,71 @@ class DashboardController extends Controller
                 $share->setRelation('user', $user);
             }
         }
+    }
+
+    /**
+     * Next month's bills, shown below the current month from the 26th
+     * (when they are generated early). Null on any other month or day.
+     * Kept separate from the current-month figures, which it never changes.
+     *
+     * @return array{
+     *     year_month: string,
+     *     label: string,
+     *     expenses: list<array{id: int, name: string, category: string, amount_sen: int, due_date: string|null, share: array{id: int, amount_sen: int, status: string}|null}>,
+     *     my_total_sen: int,
+     *     my_outstanding_sen: int,
+     *     household_total_sen: int,
+     *     unpaid_count: int
+     * }|null
+     */
+    private function upcomingNextMonth(House $house, string $viewedMonth, User $user): ?array
+    {
+        $today = Carbon::now(RecurringExpenseGenerator::TIMEZONE);
+
+        if ($viewedMonth !== $today->format('Y-m') || $today->day < RecurringExpenseGenerator::NEXT_MONTH_LEAD_DAY) {
+            return null;
+        }
+
+        $nextMonthStart = $today->copy()->startOfMonth()->addMonth();
+        $nextMonth = $nextMonthStart->format('Y-m');
+
+        $expenses = $house->expenses()
+            ->where('year_month', $nextMonth)
+            ->with('participants')
+            ->orderByRaw('due_date IS NULL')
+            ->orderBy('due_date')
+            ->orderBy('created_at')
+            ->get();
+
+        $myShares = $expenses
+            ->map(fn (Expense $expense) => $expense->participants->firstWhere('user_id', $user->id))
+            ->filter();
+
+        return [
+            'year_month' => $nextMonth,
+            'label' => $nextMonthStart->format('F Y'),
+            'expenses' => $expenses->map(function (Expense $expense) use ($user): array {
+                $mine = $expense->participants->firstWhere('user_id', $user->id);
+
+                return [
+                    'id' => $expense->id,
+                    'name' => $expense->name,
+                    'category' => $expense->category,
+                    'amount_sen' => $expense->amount_sen,
+                    'due_date' => $expense->due_date?->toDateString(),
+                    'share' => $mine === null ? null : [
+                        'id' => $mine->id,
+                        'amount_sen' => $mine->amount_sen,
+                        'status' => $mine->payment_status->value,
+                    ],
+                ];
+            })->values()->all(),
+            'my_total_sen' => (int) $myShares->sum('amount_sen'),
+            'my_outstanding_sen' => (int) $myShares->filter(fn ($share) => $share->isOutstanding())->sum('amount_sen'),
+            'household_total_sen' => (int) $expenses->sum('amount_sen'),
+            // Bills where this user's share still needs paying.
+            'unpaid_count' => $myShares->filter(fn ($share) => $share->payment_status === PaymentStatus::Unpaid)->count(),
+        ];
     }
 
     private function resolveMonth(string $month): string

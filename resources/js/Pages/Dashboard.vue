@@ -7,7 +7,8 @@ import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import { avatarTone, initials } from '@/lib/avatar';
-import { adjacentMonth, formatMonth, formatMyr } from '@/lib/money';
+import { adjacentMonth, formatMonth, formatMyr, formatShortDate } from '@/lib/money';
+import { DOCUMENT_ACCEPT, DOCUMENT_FORMATS_HINT, describeSelectedFile } from '@/lib/documents';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 
@@ -38,6 +39,25 @@ type ExpenseRow = {
     participants: Participant[];
 };
 
+type UpcomingExpense = {
+    id: number;
+    name: string;
+    category: string;
+    amount_sen: number;
+    due_date: string | null;
+    share: ExpenseShare | null;
+};
+
+type UpcomingNextMonth = {
+    year_month: string;
+    label: string;
+    expenses: UpcomingExpense[];
+    my_total_sen: number;
+    my_outstanding_sen: number;
+    household_total_sen: number;
+    unpaid_count: number;
+};
+
 const props = defineProps<{
     month: string;
     months: string[];
@@ -65,6 +85,7 @@ const props = defineProps<{
     }>;
     my_deposit: number;
     total_held_deposits: number;
+    upcoming_next_month: UpcomingNextMonth | null;
 }>();
 
 const house = usePage().props.house;
@@ -525,7 +546,7 @@ const submitSelected = () => {
                         <input
                             id="receipt"
                             type="file"
-                            accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                            :accept="DOCUMENT_ACCEPT"
                             class="sr-only"
                             @change="
                                 form.receipt =
@@ -566,12 +587,12 @@ const submitSelected = () => {
                                     >
                                         {{
                                             form.receipt
-                                                ? form.receipt.name
+                                                ? describeSelectedFile(form.receipt)
                                                 : 'Upload payment receipt'
                                         }}
                                     </span>
                                     <span class="mt-0.5 block text-xs text-stone-500">
-                                        DuitNow / bank transfer slip (JPG, PNG, or PDF)
+                                        DuitNow / bank transfer slip · {{ DOCUMENT_FORMATS_HINT }}
                                     </span>
                                 </span>
                             </span>
@@ -706,6 +727,105 @@ const submitSelected = () => {
                             </tr>
                         </tbody>
                     </table>
+                </div>
+            </section>
+
+            <section
+                v-if="upcoming_next_month"
+                class="mt-6 overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-[0_1px_3px_rgba(28,25,23,0.04)]"
+                aria-labelledby="upcoming-heading"
+            >
+                <div class="flex flex-wrap items-end justify-between gap-3 border-b border-stone-100 px-5 py-4 sm:px-6">
+                    <div>
+                        <p class="text-xs font-medium text-stone-500">Upcoming (next month)</p>
+                        <h2
+                            id="upcoming-heading"
+                            class="mt-0.5 font-display text-base font-bold tracking-tight text-[#1C1917]"
+                        >
+                            {{ upcoming_next_month.label }}
+                        </h2>
+                    </div>
+                    <div class="text-right">
+                        <p class="text-xs font-medium text-stone-500">Your total due</p>
+                        <p
+                            class="mt-0.5 font-display text-lg font-bold tabular-nums"
+                            :class="
+                                upcoming_next_month.my_outstanding_sen > 0
+                                    ? 'text-[#1C1917]'
+                                    : 'text-stone-400'
+                            "
+                        >
+                            {{ formatMyr(upcoming_next_month.my_outstanding_sen) }}
+                        </p>
+                    </div>
+                </div>
+
+                <ul
+                    v-if="upcoming_next_month.expenses.length"
+                    class="divide-y divide-stone-100"
+                >
+                    <li v-for="expense in upcoming_next_month.expenses" :key="expense.id">
+                        <Link
+                            :href="route('expenses.show', expense.id)"
+                            class="flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-stone-50/80 sm:px-6"
+                        >
+                            <CategoryIcon :category="expense.category" />
+                            <div class="min-w-0 flex-1">
+                                <p class="truncate font-semibold text-[#1C1917]">{{ expense.name }}</p>
+                                <p class="text-sm text-stone-500">
+                                    {{ expense.category
+                                    }}<template v-if="expense.due_date">
+                                        · Due {{ formatShortDate(expense.due_date) }}</template
+                                    >
+                                </p>
+                            </div>
+                            <div class="flex shrink-0 flex-col items-end gap-1">
+                                <p
+                                    class="text-sm font-semibold tabular-nums"
+                                    :class="expense.share ? 'text-[#1C1917]' : 'text-stone-400'"
+                                >
+                                    {{ formatMyr(expense.share?.amount_sen ?? 0) }}
+                                </p>
+                                <StatusBadge v-if="expense.share" :status="expense.share.status" />
+                                <StatusBadge v-else status="not_included" />
+                            </div>
+                        </Link>
+                    </li>
+                </ul>
+
+                <p v-else class="px-6 py-8 text-sm text-stone-500">
+                    No bills for {{ upcoming_next_month.label }} yet.
+                </p>
+
+                <div
+                    class="flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 bg-stone-50/50 px-5 py-4 sm:px-6"
+                >
+                    <p class="text-sm text-stone-500">
+                        <template v-if="upcoming_next_month.unpaid_count > 0">
+                            {{ upcoming_next_month.unpaid_count }}
+                            {{ upcoming_next_month.unpaid_count === 1 ? 'bill' : 'bills' }} to pay
+                            · household total
+                            {{ formatMyr(upcoming_next_month.household_total_sen) }}
+                        </template>
+                        <template v-else>
+                            Household total {{ formatMyr(upcoming_next_month.household_total_sen) }}
+                        </template>
+                    </p>
+                    <div class="flex flex-wrap gap-2">
+                        <Link
+                            :href="route('dashboard', { month: upcoming_next_month.year_month })"
+                            class="inline-flex h-11 items-center justify-center rounded-xl border border-stone-300 bg-white px-4 text-sm font-semibold text-[#1C1917] shadow-sm transition-all hover:bg-stone-50 focus:outline-none focus:ring-2 focus:ring-[#14532D]/20 focus:ring-offset-2"
+                        >
+                            View {{ formatMonth(upcoming_next_month.year_month) }}
+                        </Link>
+                        <Link
+                            v-if="upcoming_next_month.unpaid_count > 0"
+                            :href="route('payments.index')"
+                            class="inline-flex h-11 items-center justify-center rounded-xl border border-transparent bg-[#14532D] px-4 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#166534] focus:outline-none focus:ring-2 focus:ring-[#14532D]/30 focus:ring-offset-2"
+                        >
+                            Settle in Payments
+                        </Link>
+                    </div>
                 </div>
             </section>
         </div>

@@ -51,6 +51,7 @@ class PaymentController extends Controller
             'amount_sen' => $participant->amount_sen,
             'status' => $participant->payment_status->value,
             'payment_proof_url' => DocumentController::paymentProofUrl($participant),
+            'payment_proof_format' => DocumentStorage::format($participant->payment_proof_path),
         ]);
 
         $unpaid = $shares

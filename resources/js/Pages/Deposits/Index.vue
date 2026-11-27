@@ -8,7 +8,7 @@ import { avatarTone, initials } from '@/lib/avatar';
 import { formatMyr } from '@/lib/money';
 import { useAction } from '@/lib/useAction';
 import { Head, useForm, usePage } from '@inertiajs/vue3';
-import { computed, reactive } from 'vue';
+import { computed, reactive, ref } from 'vue';
 
 type Deduction = {
     id: number;
@@ -56,6 +56,44 @@ const deductionForms = Object.fromEntries(
 );
 
 const deductingIds = reactive<Record<number, boolean>>({});
+
+const editingId = ref<number | null>(null);
+
+const editForm = useForm({
+    name: '',
+    amount: '',
+});
+
+// Raised when the deposit was closed by someone else before this save.
+const editDepositError = computed(
+    () => (editForm.errors as Record<string, string | undefined>).deposit,
+);
+
+const openEdit = (deposit: DepositRow) => {
+    deductingIds[deposit.id] = false;
+    editForm.clearErrors();
+    editForm.name = deposit.name;
+    editForm.amount = (deposit.amount_sen / 100).toFixed(2);
+    editingId.value = deposit.id;
+};
+
+const cancelEdit = () => {
+    editingId.value = null;
+    editForm.reset();
+    editForm.clearErrors();
+};
+
+const submitEdit = (id: number) => {
+    // Ignore repeat clicks while a save is in flight.
+    if (editForm.processing) {
+        return;
+    }
+
+    editForm.patch(route('deposits.update', id), {
+        preserveScroll: true,
+        onSuccess: () => cancelEdit(),
+    });
+};
 
 const groupedDeposits = computed(() => {
     const groups = new Map<
@@ -109,6 +147,10 @@ const submitDeposit = () => {
 };
 
 const openDeduct = (id: number) => {
+    if (editingId.value === id) {
+        cancelEdit();
+    }
+
     deductingIds[id] = true;
 };
 
@@ -346,6 +388,13 @@ const forfeitDeposit = (deposit: DepositRow) => {
                                         <button
                                             type="button"
                                             class="inline-flex h-9 items-center rounded-xl border border-stone-200 bg-white px-3 text-xs font-medium text-stone-700 transition hover:bg-stone-50"
+                                            @click="openEdit(deposit)"
+                                        >
+                                            Edit
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="inline-flex h-9 items-center rounded-xl border border-stone-200 bg-white px-3 text-xs font-medium text-stone-700 transition hover:bg-stone-50"
                                             @click="openDeduct(deposit.id)"
                                         >
                                             + Deduct
@@ -377,6 +426,66 @@ const forfeitDeposit = (deposit: DepositRow) => {
                                     </template>
                                 </div>
                             </div>
+
+                            <form
+                                v-if="house?.is_admin && !deposit.frozen && editingId === deposit.id"
+                                class="mt-4 rounded-xl border border-stone-200 bg-stone-50/60 p-3"
+                                @submit.prevent="submitEdit(deposit.id)"
+                            >
+                                <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+                                    <div class="min-w-0 flex-1">
+                                        <InputLabel :for="`edit-name-${deposit.id}`" value="Deposit name" />
+                                        <input
+                                            :id="`edit-name-${deposit.id}`"
+                                            v-model="editForm.name"
+                                            type="text"
+                                            maxlength="255"
+                                            class="h-10 w-full rounded-xl border-stone-300 bg-white text-sm text-[#1C1917] shadow-sm focus:border-[#14532D] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15"
+                                        />
+                                        <InputError :message="editForm.errors.name" />
+                                    </div>
+                                    <div class="sm:w-36">
+                                        <InputLabel :for="`edit-amount-${deposit.id}`" value="Amount" />
+                                        <div class="relative">
+                                            <span
+                                                class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-xs font-medium text-stone-400"
+                                            >
+                                                RM
+                                            </span>
+                                            <input
+                                                :id="`edit-amount-${deposit.id}`"
+                                                v-model="editForm.amount"
+                                                type="text"
+                                                inputmode="decimal"
+                                                class="h-10 w-full rounded-xl border-stone-300 bg-white pl-10 text-sm tabular-nums text-[#1C1917] shadow-sm focus:border-[#14532D] focus:outline-none focus:ring-2 focus:ring-[#14532D]/15"
+                                            />
+                                        </div>
+                                        <InputError :message="editForm.errors.amount" />
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            class="inline-flex h-10 items-center rounded-xl border border-stone-200 bg-white px-3 text-xs font-medium text-stone-700 transition hover:bg-stone-50"
+                                            @click="cancelEdit"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <PrimaryButton
+                                            class="h-10 px-3 text-xs"
+                                            :disabled="editForm.processing"
+                                        >
+                                            {{ editForm.processing ? 'Saving…' : 'Save changes' }}
+                                        </PrimaryButton>
+                                    </div>
+                                </div>
+                                <p
+                                    v-if="deposit.deducted_sen > 0"
+                                    class="mt-2 text-xs text-stone-500"
+                                >
+                                    Must be at least {{ formatMyr(deposit.deducted_sen) }}, the amount already deducted.
+                                </p>
+                                <InputError class="mt-2" :message="editDepositError" />
+                            </form>
 
                             <form
                                 v-if="house?.is_admin && !deposit.frozen && deductingIds[deposit.id]"

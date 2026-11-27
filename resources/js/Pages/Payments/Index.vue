@@ -7,6 +7,7 @@ import PrimaryButton from '@/Components/PrimaryButton.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import TextArea from '@/Components/TextArea.vue';
 import { formatMonth, formatMyr } from '@/lib/money';
+import { DOCUMENT_ACCEPT, DOCUMENT_FORMATS_HINT, describeSelectedFile, documentLinkLabel, type DocumentFormat } from '@/lib/documents';
 import { Head, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 
@@ -29,6 +30,7 @@ const props = defineProps<{
         amount_sen: number;
         status: string;
         payment_proof_url: string | null;
+        payment_proof_format: DocumentFormat | null;
     }>;
 }>();
 
@@ -217,7 +219,7 @@ const submit = () => {
                             ref="receiptInput"
                             type="file"
                             class="sr-only"
-                            accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                            :accept="DOCUMENT_ACCEPT"
                             @change="
                                 form.receipt =
                                     ($event.target as HTMLInputElement).files?.[0] ?? null
@@ -244,12 +246,12 @@ const submit = () => {
                                     >
                                         {{
                                             form.receipt
-                                                ? form.receipt.name
+                                                ? describeSelectedFile(form.receipt)
                                                 : 'Upload payment receipt'
                                         }}
                                     </span>
                                     <span class="mt-0.5 block text-xs text-stone-500">
-                                        DuitNow / bank transfer slip (JPG, PNG, or PDF)
+                                        DuitNow / bank transfer slip · {{ DOCUMENT_FORMATS_HINT }}
                                     </span>
                                 </span>
                             </span>
@@ -323,7 +325,7 @@ const submit = () => {
                                 <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
                                 </svg>
-                                View proof
+                                {{ documentLinkLabel(item.payment_proof_format) }}
                             </a>
                         </div>
                     </article>
@@ -374,7 +376,7 @@ const submit = () => {
                                             <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                                                 <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
                                             </svg>
-                                            View proof
+                                            {{ documentLinkLabel(item.payment_proof_format) }}
                                         </a>
                                     </div>
                                 </td>

@@ -140,6 +140,26 @@ class AuditLogger
         );
     }
 
+    /**
+     * @param  array{name: string, amount_sen: int}  $before
+     */
+    public function depositUpdated(Deposit $deposit, array $before, User $admin): AuditLog
+    {
+        $deposit->loadMissing('user');
+
+        return $this->record(
+            $deposit->house_id,
+            $admin,
+            'deposit_updated',
+            'updated '.$deposit->user->name.'\'s '.$deposit->name.' deposit to '.Money::format($deposit->amount_sen),
+            $deposit,
+            [
+                'old' => $before,
+                'new' => ['name' => $deposit->name, 'amount_sen' => $deposit->amount_sen],
+            ],
+        );
+    }
+
     public function depositDeducted(Deposit $deposit, DepositDeduction $deduction, User $admin): AuditLog
     {
         return $this->record(

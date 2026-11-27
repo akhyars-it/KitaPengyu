@@ -8,6 +8,7 @@ import StatusBadge from '@/Components/StatusBadge.vue';
 import { avatarTone, initials } from '@/lib/avatar';
 import { formatMonth, formatMyr } from '@/lib/money';
 import { useAction } from '@/lib/useAction';
+import { DOCUMENT_ACCEPT, DOCUMENT_FORMATS_HINT, describeSelectedFile, documentLinkLabel, type DocumentFormat } from '@/lib/documents';
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 
@@ -24,6 +25,7 @@ type Participant = {
     can_mark_inactive_paid: boolean;
     has_payment_proof: boolean;
     payment_proof_url: string | null;
+    payment_proof_format: DocumentFormat | null;
 };
 
 type AuditLog = {
@@ -49,6 +51,7 @@ const props = defineProps<{
         payment_instructions: string | null;
         payment_qr_url: string | null;
         receipt_url: string | null;
+        receipt_format: DocumentFormat | null;
         audit_logs: AuditLog[];
         participants: Participant[];
     };
@@ -232,7 +235,7 @@ const timelineTone = (actionName: string) => {
                         <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
                     </svg>
-                    View attached bill
+                    {{ documentLinkLabel(expense.receipt_format) }}
                 </a>
 
                 <div
@@ -315,7 +318,7 @@ const timelineTone = (actionName: string) => {
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
                                 </svg>
-                                View proof
+                                {{ documentLinkLabel(participant.payment_proof_format) }}
                             </a>
                             <span
                                 v-else-if="participant.has_payment_proof"
@@ -441,16 +444,16 @@ const timelineTone = (actionName: string) => {
                         <span class="text-sm font-medium text-[#1C1917]">
                             {{
                                 paymentProof
-                                    ? paymentProof.name
+                                    ? describeSelectedFile(paymentProof)
                                     : 'Drop a transfer screenshot or click to upload'
                             }}
                         </span>
-                        <span class="mt-1 text-xs text-stone-500">JPG, PNG, or PDF · optional</span>
+                        <span class="mt-1 text-xs text-stone-500">{{ DOCUMENT_FORMATS_HINT }} · optional</span>
                         <input
                             id="payment_proof"
                             type="file"
                             class="sr-only"
-                            accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                            :accept="DOCUMENT_ACCEPT"
                             @change="
                                 paymentProof =
                                     ($event.target as HTMLInputElement).files?.[0] ?? null
