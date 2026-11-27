@@ -719,7 +719,7 @@ Environment variables in `.env.example`:
 | `SESSION_DRIVER` | `database` | Requires the `sessions` migration |
 | `SESSION_LIFETIME` | `120` | Minutes |
 | `BROADCAST_CONNECTION` | `log` | No broadcast feature is implemented |
-| `FILESYSTEM_DISK` | `local` | Default disk. Document flows always use `documents`. |
+| `FILESYSTEM_DISK` | `documents` | Default disk: the private documents disk (local storage when `DOCUMENTS_STORAGE=local`, the bucket in production). App code always names its disk explicitly, so this only affects framework defaults. |
 | `AVATAR_DISK` | `public` | Profile picture disk. Must be `documents` in production. |
 | `DOCUMENTS_STORAGE` | `local` | `local` keeps receipts and proofs in `storage/app/private/documents`, served through signed links, so local development never touches the bucket. Leave unset in production (S3-compatible bucket). |
 | `QUEUE_CONNECTION` | `database` | |

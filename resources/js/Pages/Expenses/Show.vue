@@ -213,6 +213,13 @@ const timelineTone = (actionName: string) => {
                 <p v-if="expense.description" class="mt-4 text-sm leading-6 text-stone-600">
                     {{ expense.description }}
                 </p>
+                <p
+                    v-if="expense.notes"
+                    class="mt-3 whitespace-pre-line rounded-xl bg-stone-50 px-3 py-2 text-sm leading-6 text-stone-600"
+                >
+                    <span class="font-semibold text-stone-700">Notes:</span>
+                    {{ expense.notes }}
+                </p>
 
                 <a
                     v-if="expense.receipt_url"

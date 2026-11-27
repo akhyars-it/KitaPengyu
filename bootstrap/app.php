@@ -29,17 +29,16 @@ return Application::configure(basePath: dirname(__DIR__))
                 | Request::HEADER_X_FORWARDED_PROTO,
         );
 
-        $middleware->web(
-            // Outermost in the web group, so it also wraps responses that
-            // earlier middleware short-circuit (e.g. auth redirects).
-            prepend: [
-                SecurityHeaders::class,
-            ],
-            append: [
-                HandleInertiaRequests::class,
-                AddLinkHeadersForPreloadedAssets::class,
-            ],
-        );
+        // Global, so every response gets the headers: pages, auth redirects,
+        // 404s for unknown URLs and other error pages. Appended after the
+        // framework's global middleware, so proxy trust (HTTPS detection for
+        // HSTS) has already run.
+        $middleware->append(SecurityHeaders::class);
+
+        $middleware->web(append: [
+            HandleInertiaRequests::class,
+            AddLinkHeadersForPreloadedAssets::class,
+        ]);
 
         $middleware->alias([
             'house.active' => EnsureActiveHouse::class,

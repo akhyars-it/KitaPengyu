@@ -48,6 +48,24 @@ class SecurityHeadersTest extends TestCase
         $this->get('/expenses/999999')->assertRedirect(route('login'))->assertHeader('X-Content-Type-Options', 'nosniff');
     }
 
+    public function test_404s_for_unknown_urls_carry_the_security_headers(): void
+    {
+        $response = $this->get('https://localhost/this-page-does-not-exist')->assertNotFound();
+
+        $response->assertHeader('X-Frame-Options', 'SAMEORIGIN');
+        $response->assertHeader('Content-Security-Policy', "frame-ancestors 'self'");
+        $response->assertHeader('X-Content-Type-Options', 'nosniff');
+        $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+        $response->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+        $response->assertHeader('Strict-Transport-Security', SecurityHeaders::HSTS);
+        $response->assertHeaderMissing('X-Powered-By');
+    }
+
+    public function test_responses_outside_the_web_group_carry_the_headers_too(): void
+    {
+        $this->get('/up')->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
+    }
+
     public function test_an_existing_content_security_policy_is_preserved(): void
     {
         Route::middleware('web')->get('/_csp-probe', fn () => response('ok')

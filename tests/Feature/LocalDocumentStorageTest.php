@@ -41,6 +41,17 @@ class LocalDocumentStorageTest extends TestCase
         $this->assertArrayNotHasKey('bucket', $disk);
     }
 
+    public function test_the_default_disk_is_the_private_documents_disk(): void
+    {
+        putenv('FILESYSTEM_DISK');
+        unset($_ENV['FILESYSTEM_DISK'], $_SERVER['FILESYSTEM_DISK']);
+
+        $config = require config_path('filesystems.php');
+
+        $this->assertSame('documents', $config['default']);
+        $this->assertArrayHasKey('documents', $config['disks']);
+    }
+
     private function setDocumentsStorage(?string $value): void
     {
         if ($value === null) {

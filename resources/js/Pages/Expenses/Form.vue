@@ -385,6 +385,24 @@ const submit = () => {
                             <span class="text-[11px] font-normal text-stone-400">Optional</span>
                         </div>
                         <TextArea id="description" rows="3" v-model="form.description" />
+                        <InputError :message="form.errors.description" />
+                    </div>
+
+                    <div>
+                        <div class="mb-1.5 flex items-center justify-between gap-3">
+                            <label for="notes" class="text-xs font-semibold text-stone-700">
+                                Notes
+                            </label>
+                            <span class="text-[11px] font-normal text-stone-400">Optional</span>
+                        </div>
+                        <TextArea
+                            id="notes"
+                            rows="3"
+                            maxlength="2000"
+                            placeholder="Anything housemates should know, e.g. meter reading or account number"
+                            v-model="form.notes"
+                        />
+                        <InputError :message="form.errors.notes" />
                     </div>
                 </section>
 

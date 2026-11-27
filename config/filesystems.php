@@ -13,7 +13,9 @@ return [
     |
     */
 
-    'default' => env('FILESYSTEM_DISK', 'local'),
+    // The private documents disk: local storage in development
+    // (DOCUMENTS_STORAGE=local), the S3-compatible bucket in production.
+    'default' => env('FILESYSTEM_DISK', 'documents'),
 
     /*
     | Disk for profile pictures. Use object storage in production: the local
