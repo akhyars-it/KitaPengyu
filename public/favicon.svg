@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Rumah">
+  <rect width="32" height="32" fill="#FAF9F6"/>
+  <rect x="4" y="4" width="24" height="24" rx="6" fill="#14532D"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" transform="translate(4 4)">
+    <path d="M4.5 10.5 12 4l7.5 6.5V20a1 1 0 0 1-1 1h-4.25v-5.25h-4.5V21H5.5a1 1 0 0 1-1-1v-9.5Z"/>
+    <path d="M9.25 11.75h5.5M9.25 14.25h3.25"/>
+  </g>
+</svg>
